@@ -14,7 +14,7 @@
     "category": "conference",
     "type": "prerecorded",
     "text": "UPSCALE is a media and creative conference focused on creativity, relevance, excellence, adaptability, technology, and execution.",
-    "audioUrl": "/audio/responses/about-upscale.wav"
+    "audioUrl": "/audio/responses/about.mp3"
   },
   {
     "id": "introduce-create",
@@ -22,7 +22,7 @@
     "category": "create",
     "type": "prerecorded",
     "text": "CREATE is the track dedicated to the tools, techniques, and mindset that power modern creative work.",
-    "audioUrl": "/audio/responses/introduce-create.wav"
+    "audioUrl": "/audio/responses/create.mp3"
   },
   {
     "id": "guest-001",
@@ -30,7 +30,7 @@
     "category": "speaker",
     "type": "prerecorded",
     "text": "Please welcome our first guest speaker to the stage.",
-    "audioUrl": "/audio/responses/guest-001.wav"
+    "audioUrl": "/audio/responses/guest_1.mp3"
   },
   {
     "id": "guest-002",
@@ -38,7 +38,7 @@
     "category": "speaker",
     "type": "prerecorded",
     "text": "Let's give a warm welcome to our next speaker.",
-    "audioUrl": "/audio/responses/guest-002.wav"
+    "audioUrl": "/audio/responses/guest_2.mp3"
   },
   {
     "id": "next-session",
@@ -46,7 +46,7 @@
     "category": "transitions",
     "type": "prerecorded",
     "text": "We're about to begin our next session. Please take your seats.",
-    "audioUrl": "/audio/responses/next-session.wav"
+    "audioUrl": "/audio/responses/next_session.mp3"
   },
   {
     "id": "announcement-001",
@@ -62,7 +62,7 @@
     "category": "closing",
     "type": "prerecorded",
     "text": "That concludes today's event. Thank you all for being part of UPSCALE 2026. We'll see you next time.",
-    "audioUrl": "/audio/responses/closing.wav",
+    "audioUrl": "/audio/responses/hello.mp3",
     "confirmBeforePlay": true
   }
 ]
