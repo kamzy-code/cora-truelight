@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AudioManager } from "@/src/audio/AudioManager";
 import { useCoraStore } from "@/src/store/coraStore";
 import { getResponseById } from "@/src/cora/ResponseRouter";
+import { useLibraryHydration } from "@/src/cora/useLibraryHydration";
 import { createCoraChannel, type BroadcastMessage } from "@/src/cora/broadcastChannel";
 import type { CoraResponse } from "@/src/types";
 
@@ -25,6 +26,8 @@ function wait(ms: number): Promise<void> {
  * back over the channel (STATE_SYNC/ERROR) so the operator can reflect it.
  */
 export function useCoraController() {
+  useLibraryHydration();
+
   const [audioManager] = useState(() => new AudioManager());
   const [channel] = useState(() => createCoraChannel());
   // Bumped on every new play/stop command so an in-flight LISTEN/THINK warm-up

@@ -1,14 +1,24 @@
 import { create } from "zustand";
 import { getNextState, type CoraEvent } from "@/src/cora/CoraStateMachine";
+import { getAllConversations, getAllResponses } from "@/src/cora/ResponseRouter";
 import type {
   CoraState,
   CoraMode,
   CoraResponse,
+  Conversation,
   PlaybackState,
   LiveAiState,
   OperatorState,
   CoraError,
 } from "@/src/types";
+
+export type LibraryStatus = "idle" | "loading" | "ready" | "error";
+
+interface LibraryState {
+  responses: CoraResponse[];
+  conversations: Conversation[];
+  status: LibraryStatus;
+}
 
 interface CoraStore {
   coraState: CoraState;
@@ -19,6 +29,8 @@ interface CoraStore {
   liveAi: LiveAiState;
   operator: OperatorState;
   error: CoraError | null;
+  /** Reactive mirror of ResponseRouter's cache — read this from components; ResponseRouter's own getters stay the source of truth for imperative/non-React lookups (CoraController, CoraConfig). */
+  library: LibraryState;
 
   /** Attempt a state machine transition; no-op (besides a console warning) if invalid. */
   send: (event: CoraEvent) => void;
@@ -33,6 +45,8 @@ interface CoraStore {
   setLiveAi: (liveAi: Partial<LiveAiState>) => void;
   resetLiveAi: () => void;
   setOperator: (operator: Partial<OperatorState>) => void;
+  setLibrary: (responses: CoraResponse[], conversations: Conversation[]) => void;
+  setLibraryStatus: (status: LibraryStatus) => void;
 }
 
 const initialPlayback: PlaybackState = {
@@ -60,6 +74,10 @@ export const useCoraStore = create<CoraStore>((set, get) => ({
   liveAi: initialLiveAi,
   operator: { displayConnected: false, liveAiAvailable: false },
   error: null,
+  // Seeded synchronously from ResponseRouter's own bundled-JSON seed, so
+  // reactive UI (QuickResponses, AudioLibrary/ConversationBrowser) shows the
+  // zero-network baseline immediately too, not just imperative lookups.
+  library: { responses: [...getAllResponses()], conversations: getAllConversations(), status: "idle" },
 
   send: (event) => {
     const next = getNextState(get().coraState, event);
@@ -81,4 +99,6 @@ export const useCoraStore = create<CoraStore>((set, get) => ({
   setLiveAi: (liveAi) => set((s) => ({ liveAi: { ...s.liveAi, ...liveAi } })),
   resetLiveAi: () => set({ liveAi: initialLiveAi }),
   setOperator: (operator) => set((s) => ({ operator: { ...s.operator, ...operator } })),
+  setLibrary: (responses, conversations) => set({ library: { responses, conversations, status: "ready" } }),
+  setLibraryStatus: (status) => set((s) => ({ library: { ...s.library, status } })),
 }));

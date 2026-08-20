@@ -1,0 +1,63 @@
+import { z } from "zod";
+
+/** Mirrors the ResponseCategory union in src/types/index.ts. */
+export const responseCategorySchema = z.enum([
+  "general",
+  "introduction",
+  "conference",
+  "create",
+  "speaker",
+  "session",
+  "announcement",
+  "audience-engagement",
+  "entertainment",
+  "transitions",
+  "closing",
+]);
+
+export const createConversationSchema = z.object({
+  title: z.string().trim().min(1),
+  description: z.string().trim().optional(),
+  category: responseCategorySchema,
+});
+
+export const updateConversationSchema = z
+  .object({
+    title: z.string().trim().min(1),
+    description: z.string().trim(),
+    category: responseCategorySchema,
+  })
+  .partial()
+  .refine((data) => Object.keys(data).length > 0, { message: "No fields to update" });
+
+/** One file selected from the /api/audio-files picker, attached as a new response/conversation part. */
+export const newResponseInputSchema = z.object({
+  title: z.string().trim().min(1),
+  audioUrl: z.string().trim().min(1).startsWith("/audio/"),
+  conversationId: z.string().trim().min(1).nullable().optional(),
+  order: z.number().int().nonnegative().nullable().optional(),
+  category: responseCategorySchema.optional(),
+  text: z.string().optional(),
+  confirmBeforePlay: z.boolean().optional(),
+  instant: z.boolean().optional(),
+  isQuickResponse: z.boolean().optional(),
+});
+
+export const createResponsesSchema = z.object({
+  items: z.array(newResponseInputSchema).min(1),
+});
+
+export const updateResponseSchema = z
+  .object({
+    title: z.string().trim().min(1),
+    category: responseCategorySchema,
+    text: z.string(),
+    audioUrl: z.string().trim().min(1),
+    confirmBeforePlay: z.boolean(),
+    instant: z.boolean(),
+    isQuickResponse: z.boolean(),
+    conversationId: z.string().trim().min(1).nullable(),
+    order: z.number().int().nonnegative().nullable(),
+  })
+  .partial()
+  .refine((data) => Object.keys(data).length > 0, { message: "No fields to update" });

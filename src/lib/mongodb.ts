@@ -19,7 +19,11 @@ function createClientPromise(): Promise<MongoClient> {
   if (!uri) {
     throw new Error("MONGODB_URI is not set — copy .env.example to .env.local and fill it in.");
   }
-  return new MongoClient(uri).connect();
+  // Short server-selection timeout so "Mongo is down" fails fast (a few
+  // seconds) instead of hanging on the driver's 30s default — the whole
+  // point of the offline-fallback design is that a request degrades to the
+  // cached snapshot quickly, not that it stalls the operator's UI.
+  return new MongoClient(uri, { serverSelectionTimeoutMS: 3000 }).connect();
 }
 
 function getClientPromise(): Promise<MongoClient> {

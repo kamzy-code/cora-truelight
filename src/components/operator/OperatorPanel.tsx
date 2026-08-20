@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useCoraStore } from "@/src/store/coraStore";
 import { useOperatorBroadcast } from "@/src/cora/useOperatorBroadcast";
-import { getAllResponses, getResponseById } from "@/src/cora/ResponseRouter";
+import { useLibraryHydration } from "@/src/cora/useLibraryHydration";
+import { getResponseById } from "@/src/cora/ResponseRouter";
 import { DEFAULT_SHORTCUTS, needsConfirmation } from "@/src/cora/CoraConfig";
 import type { CoraResponse } from "@/src/types";
 import { OperatorStatusBar } from "@/src/components/operator/OperatorStatusBar";
@@ -14,8 +15,6 @@ import { ConfirmDialog } from "@/src/components/operator/ConfirmDialog";
 import { CoraOrb } from "@/src/components/cora/CoraOrb";
 import { CoraWaveform } from "@/src/components/cora/CoraWaveform";
 import { CoraStateIndicator } from "@/src/components/cora/CoraStateIndicator";
-
-const responses = getAllResponses();
 
 // The operator tab has no audio of its own to analyse — the display tab is
 // the sole audio owner (see CoraController). The preview panel below mirrors
@@ -36,7 +35,9 @@ export function OperatorPanel() {
   const playback = useCoraStore((s) => s.playback);
   const currentResponse = useCoraStore((s) => s.currentResponse);
   const displayConnected = useCoraStore((s) => s.operator.displayConnected);
+  const responses = useCoraStore((s) => s.library.responses);
 
+  useLibraryHydration();
   const { sendPlayResponse, sendPause, sendResume, sendStop, sendListen } = useOperatorBroadcast();
   const [confirmTarget, setConfirmTarget] = useState<CoraResponse | null>(null);
 
