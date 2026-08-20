@@ -1,0 +1,25 @@
+{
+  "name": "UPSCALE",
+  "year": 2026,
+  "theme": "Creativity, Relevance, Excellence, Adaptability, Technology, Execution",
+  "description": "A media and creative conference for creatives, media professionals, designers, developers, entrepreneurs and young professionals.",
+  "venue": "TBD",
+  "sessions": [
+    {
+      "id": "session-001",
+      "title": "Opening Keynote",
+      "speakerIds": ["guest-001"],
+      "startTime": "2026-01-01T10:00:00Z",
+      "endTime": "2026-01-01T11:00:00Z",
+      "location": "Main Stage"
+    },
+    {
+      "id": "session-002",
+      "title": "Creative Technology Panel",
+      "speakerIds": ["guest-002"],
+      "startTime": "2026-01-01T11:30:00Z",
+      "endTime": "2026-01-01T12:30:00Z",
+      "location": "Stage B"
+    }
+  ]
+}

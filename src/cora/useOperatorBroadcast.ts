@@ -1,0 +1,98 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useCoraStore } from "@/src/store/coraStore";
+import { createCoraChannel, type BroadcastMessage } from "@/src/cora/broadcastChannel";
+
+const HEARTBEAT_INTERVAL_MS = 2000;
+const CONNECTION_TIMEOUT_MS = 5000;
+
+/**
+ * Operator-side BroadcastChannel glue: sends playback commands to the
+ * display tab and mirrors its STATE_SYNC/ERROR broadcasts into the local
+ * store. The operator never touches audio directly (see CoraController,
+ * which is display-only and authoritative).
+ */
+export function useOperatorBroadcast() {
+  const [channel] = useState(() => createCoraChannel());
+  const applyRemoteState = useCoraStore((s) => s.applyRemoteState);
+  const setPlayback = useCoraStore((s) => s.setPlayback);
+  const setCurrentResponse = useCoraStore((s) => s.setCurrentResponse);
+  const setError = useCoraStore((s) => s.setError);
+  const setOperator = useCoraStore((s) => s.setOperator);
+  const lastSeenRef = useRef(0);
+
+  useEffect(() => {
+    if (!channel) return;
+
+    function markAlive() {
+      lastSeenRef.current = Date.now();
+      setOperator({ displayConnected: true });
+    }
+
+    function onMessage(event: MessageEvent<BroadcastMessage>) {
+      const message = event.data;
+      if (message.source !== "display") return;
+      markAlive();
+
+      switch (message.type) {
+        case "STATE_SYNC":
+          applyRemoteState(message.payload.coraState);
+          setPlayback(message.payload.playback);
+          setCurrentResponse(message.payload.currentResponse);
+          break;
+        case "ERROR":
+          setError({ message: message.message, recoverable: message.recoverable, source: "system" });
+          break;
+        case "PONG":
+          break; // markAlive() above already covers it
+      }
+    }
+
+    channel.addEventListener("message", onMessage);
+
+    const heartbeat = setInterval(() => {
+      channel.postMessage({ type: "PING", source: "operator" } satisfies BroadcastMessage);
+      if (Date.now() - lastSeenRef.current > CONNECTION_TIMEOUT_MS) {
+        setOperator({ displayConnected: false });
+      }
+    }, HEARTBEAT_INTERVAL_MS);
+
+    channel.postMessage({ type: "PING", source: "operator" } satisfies BroadcastMessage);
+
+    // Deliberately never channel.close() here: `channel` is a long-lived
+    // singleton (useState) that must survive React's dev-mode effect
+    // double-invocation (mount -> cleanup -> mount). Closing it would
+    // permanently kill it while the same object keeps being reused on
+    // remount — see the matching comment in CoraController.ts.
+    return () => {
+      channel.removeEventListener("message", onMessage);
+      clearInterval(heartbeat);
+    };
+  }, [channel, applyRemoteState, setPlayback, setCurrentResponse, setError, setOperator]);
+
+  const sendPlayResponse = useCallback(
+    (responseId: string) => {
+      channel?.postMessage({ type: "PLAY_RESPONSE", responseId, source: "operator" } satisfies BroadcastMessage);
+    },
+    [channel]
+  );
+
+  const sendPause = useCallback(() => {
+    channel?.postMessage({ type: "PAUSE", source: "operator" } satisfies BroadcastMessage);
+  }, [channel]);
+
+  const sendResume = useCallback(() => {
+    channel?.postMessage({ type: "RESUME", source: "operator" } satisfies BroadcastMessage);
+  }, [channel]);
+
+  const sendStop = useCallback(() => {
+    channel?.postMessage({ type: "STOP", source: "operator" } satisfies BroadcastMessage);
+  }, [channel]);
+
+  const sendListen = useCallback(() => {
+    channel?.postMessage({ type: "SET_STATE", state: "LISTENING", source: "operator" } satisfies BroadcastMessage);
+  }, [channel]);
+
+  return { sendPlayResponse, sendPause, sendResume, sendStop, sendListen };
+}
