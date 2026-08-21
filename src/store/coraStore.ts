@@ -29,7 +29,7 @@ interface CoraStore {
   liveAi: LiveAiState;
   operator: OperatorState;
   error: CoraError | null;
-  /** Reactive mirror of ResponseRouter's cache — read this from components; ResponseRouter's own getters stay the source of truth for imperative/non-React lookups (CoraController, CoraConfig). */
+  /** Reactive mirror of ResponseRouter's cache — read this from components (QuickResponses, ConversationBrowser); ResponseRouter's own getters stay the source of truth for imperative/non-React lookups (CoraController, CoraConfig). */
   library: LibraryState;
 
   /** Attempt a state machine transition; no-op (besides a console warning) if invalid. */
@@ -47,6 +47,8 @@ interface CoraStore {
   setOperator: (operator: Partial<OperatorState>) => void;
   setLibrary: (responses: CoraResponse[], conversations: Conversation[]) => void;
   setLibraryStatus: (status: LibraryStatus) => void;
+  /** Optimistic local patch of one response in the reactive slice (e.g. the quick-response toggle) — callers own reverting it if the write that triggered it fails. */
+  patchLibraryResponse: (id: string, patch: Partial<CoraResponse>) => void;
 }
 
 const initialPlayback: PlaybackState = {
@@ -101,4 +103,11 @@ export const useCoraStore = create<CoraStore>((set, get) => ({
   setOperator: (operator) => set((s) => ({ operator: { ...s.operator, ...operator } })),
   setLibrary: (responses, conversations) => set({ library: { responses, conversations, status: "ready" } }),
   setLibraryStatus: (status) => set((s) => ({ library: { ...s.library, status } })),
+  patchLibraryResponse: (id, patch) =>
+    set((s) => ({
+      library: {
+        ...s.library,
+        responses: s.library.responses.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+      },
+    })),
 }));

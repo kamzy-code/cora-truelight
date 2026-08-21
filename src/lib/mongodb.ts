@@ -10,9 +10,11 @@ import { MongoClient, type Db } from "mongodb";
 // at the module-reload layer instead of the React-effect layer.
 declare global {
   var _mongoClientPromise: Promise<MongoClient> | undefined;
+  var _mongoIndexesPromise: Promise<void> | undefined;
 }
 
 let cachedClientPromise: Promise<MongoClient> | undefined;
+let cachedIndexesPromise: Promise<void> | undefined;
 
 function createClientPromise(): Promise<MongoClient> {
   const uri = process.env.MONGODB_URI;
@@ -33,11 +35,33 @@ function getClientPromise(): Promise<MongoClient> {
   return (cachedClientPromise ??= createClientPromise());
 }
 
+// Guarantees the unique-id indexes exist regardless of whether
+// scripts/migrate-to-mongo.mjs was ever run against this database (e.g. a
+// fresh Mongo instance) — createIndex is idempotent, so a no-op once already
+// in place. Runs once per process (cached the same way as the client
+// promise above) rather than on every getDb() call.
+async function ensureIndexes(db: Db): Promise<void> {
+  await Promise.all([
+    db.collection("responses").createIndex({ id: 1 }, { unique: true }),
+    db.collection("responses").createIndex({ conversationId: 1 }),
+    db.collection("conversations").createIndex({ id: 1 }, { unique: true }),
+  ]);
+}
+
+function getIndexesPromise(db: Db): Promise<void> {
+  if (process.env.NODE_ENV === "development") {
+    return (globalThis._mongoIndexesPromise ??= ensureIndexes(db));
+  }
+  return (cachedIndexesPromise ??= ensureIndexes(db));
+}
+
 export async function getDb(): Promise<Db> {
   const dbName = process.env.MONGODB_DB;
   if (!dbName) {
     throw new Error("MONGODB_DB is not set — copy .env.example to .env.local and fill it in.");
   }
   const client = await getClientPromise();
-  return client.db(dbName);
+  const db = client.db(dbName);
+  await getIndexesPromise(db);
+  return db;
 }

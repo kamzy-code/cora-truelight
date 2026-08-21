@@ -9,7 +9,7 @@ import { DEFAULT_SHORTCUTS, needsConfirmation } from "@/src/cora/CoraConfig";
 import type { CoraResponse } from "@/src/types";
 import { OperatorStatusBar } from "@/src/components/operator/OperatorStatusBar";
 import { QuickResponses } from "@/src/components/operator/QuickResponses";
-import { AudioLibrary } from "@/src/components/operator/AudioLibrary";
+import { ConversationBrowser } from "@/src/components/operator/ConversationBrowser";
 import { PlaybackControls } from "@/src/components/operator/PlaybackControls";
 import { ConfirmDialog } from "@/src/components/operator/ConfirmDialog";
 import { CoraOrb } from "@/src/components/cora/CoraOrb";
@@ -36,10 +36,32 @@ export function OperatorPanel() {
   const currentResponse = useCoraStore((s) => s.currentResponse);
   const displayConnected = useCoraStore((s) => s.operator.displayConnected);
   const responses = useCoraStore((s) => s.library.responses);
+  const conversations = useCoraStore((s) => s.library.conversations);
+  const patchLibraryResponse = useCoraStore((s) => s.patchLibraryResponse);
+  const quickResponses = responses.filter((r) => r.isQuickResponse);
 
   useLibraryHydration();
   const { sendPlayResponse, sendPause, sendResume, sendStop, sendListen } = useOperatorBroadcast();
   const [confirmTarget, setConfirmTarget] = useState<CoraResponse | null>(null);
+
+  const handleToggleQuickResponse = useCallback(
+    async (response: CoraResponse) => {
+      const next = !response.isQuickResponse;
+      patchLibraryResponse(response.id, { isQuickResponse: next }); // optimistic
+      try {
+        const res = await fetch(`/api/responses/${response.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isQuickResponse: next }),
+        });
+        if (!res.ok) throw new Error(`PATCH /api/responses/${response.id} failed: ${res.status}`);
+      } catch (err) {
+        console.error("Failed to toggle quick response, reverting:", err);
+        patchLibraryResponse(response.id, { isQuickResponse: !next });
+      }
+    },
+    [patchLibraryResponse]
+  );
 
   const play = useCallback(
     (response: CoraResponse) => {
@@ -122,7 +144,7 @@ export function OperatorPanel() {
           <section>
             <h2 className="mb-2 font-mono text-[10px] tracking-widest text-muted uppercase">Quick Responses</h2>
             <QuickResponses
-              responses={responses}
+              responses={quickResponses}
               activeResponseId={currentResponse?.id}
               onSelect={handleSelect}
               disabled={!displayConnected}
@@ -130,11 +152,13 @@ export function OperatorPanel() {
           </section>
 
           <section>
-            <h2 className="mb-2 font-mono text-[10px] tracking-widest text-muted uppercase">Audio Library</h2>
-            <AudioLibrary
+            <h2 className="mb-2 font-mono text-[10px] tracking-widest text-muted uppercase">Conversations &amp; Responses</h2>
+            <ConversationBrowser
               responses={responses}
+              conversations={conversations}
               activeResponseId={currentResponse?.id}
               onSelect={handleSelect}
+              onToggleQuickResponse={handleToggleQuickResponse}
               disabled={!displayConnected}
             />
           </section>
