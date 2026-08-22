@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "agent:dev": "mastra dev",
+    "agent:ingest": "npx tsx --env-file=.env.local src/mastra/ingest.ts"
   },
   "dependencies": {
     "@mastra/core": "^1.61.0",
