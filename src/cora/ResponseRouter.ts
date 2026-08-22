@@ -29,17 +29,16 @@ function rebuildCache(responses: readonly CoraResponse[], conversations: readonl
 
 /**
  * Replaces the cache with a freshly-fetched snapshot (from GET /api/library).
- * Refuses a successful-but-empty result if the current cache is non-empty —
- * guards against a transient empty read (e.g. a flaky query) wiping out
- * otherwise-working data. Purely imperative Map bookkeeping; callers that
- * also need React to re-render (OperatorPanel, ConversationBrowser, ...)
- * are responsible for separately updating the Zustand `library` slice — see
- * useLibraryHydration.ts.
+ * Always trusts the given data as-is, including a genuinely empty result
+ * (e.g. after deleting the last conversation) — refetchLibrary() only ever
+ * calls this with data from a successful GET; a failed fetch throws before
+ * reaching here, so there's no "flaky read" case to guard against, and doing
+ * so would just leave deleted content stuck on screen. Purely imperative Map
+ * bookkeeping; callers that also need React to re-render (OperatorPanel,
+ * ConversationBrowser, ...) are responsible for separately updating the
+ * Zustand `library` slice — see useLibraryHydration.ts.
  */
 export function hydrateLibraryCache(responses: readonly CoraResponse[], conversations: readonly Conversation[]): void {
-  if (responses.length === 0 && conversations.length === 0 && responseById.size > 0) {
-    return;
-  }
   rebuildCache(responses, conversations);
 }
 
