@@ -35,11 +35,10 @@ function getClientPromise(): Promise<MongoClient> {
   return (cachedClientPromise ??= createClientPromise());
 }
 
-// Guarantees the unique-id indexes exist regardless of whether
-// scripts/migrate-to-mongo.mjs was ever run against this database (e.g. a
-// fresh Mongo instance) — createIndex is idempotent, so a no-op once already
-// in place. Runs once per process (cached the same way as the client
-// promise above) rather than on every getDb() call.
+// Guarantees the unique-id indexes exist on any database this app talks to,
+// including a completely fresh one — createIndex is idempotent, so a no-op
+// once already in place. Runs once per process (cached the same way as the
+// client promise above) rather than on every getDb() call.
 async function ensureIndexes(db: Db): Promise<void> {
   await Promise.all([
     db.collection("responses").createIndex({ id: 1 }, { unique: true }),

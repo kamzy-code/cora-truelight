@@ -1,19 +1,10 @@
-import type { CoraResponse, Conversation, Guest, ResponseCategory } from "@/src/types";
-import responsesJson from "@/src/data/responses.json";
-import guestsJson from "@/src/data/guests.json";
+import type { CoraResponse, Conversation, ResponseCategory } from "@/src/types";
 
-// JSON imports infer literal `string` for category/type — cast once at the
-// boundary so all downstream code sees proper union types.
-const seedResponses = responsesJson as unknown as CoraResponse[];
-const guests = guestsJson as unknown as Guest[];
-
-const guestById = new Map<string, Guest>(guests.map((g) => [g.id, g]));
-
-// Response/conversation cache. Seeded synchronously from the bundled JSON at
-// import time (zero network involved) so playback of the original responses
-// never depends on the Mongo fetch resolving — see hydrateLibraryCache below
-// for how this gets layered with live data. This module intentionally has no
-// dependency on React/Zustand: CoraController's PLAY_RESPONSE handler and
+// Response/conversation cache. Starts empty — all content now lives in
+// MongoDB, created/edited/deleted entirely through the operator dashboard.
+// hydrateLibraryCache() below is what actually populates this, from
+// GET /api/library. This module intentionally has no dependency on
+// React/Zustand: CoraController's PLAY_RESPONSE handler and
 // CoraConfig.needsConfirmation() both call these getters imperatively,
 // outside any render, and must stay synchronous.
 const responseById = new Map<string, CoraResponse>();
@@ -36,8 +27,6 @@ function rebuildCache(responses: readonly CoraResponse[], conversations: readonl
   }
 }
 
-rebuildCache(seedResponses, []);
-
 /**
  * Replaces the cache with a freshly-fetched snapshot (from GET /api/library).
  * Refuses a successful-but-empty result if the current cache is non-empty —
@@ -54,7 +43,7 @@ export function hydrateLibraryCache(responses: readonly CoraResponse[], conversa
   rebuildCache(responses, conversations);
 }
 
-/** Fetches GET /api/library and hydrates the cache from it. Throws on network/HTTP failure — callers decide how to surface that (the existing seeded cache is left untouched either way). */
+/** Fetches GET /api/library and hydrates the cache from it. Throws on network/HTTP failure — callers decide how to surface that (the existing cache is left untouched either way). */
 export async function refetchLibrary(): Promise<void> {
   const res = await fetch("/api/library");
   if (!res.ok) throw new Error(`GET /api/library failed: ${res.status}`);
@@ -102,14 +91,4 @@ export function getConversationParts(conversationId: string): CoraResponse[] {
   return getAllResponses()
     .filter((r) => r.conversationId === conversationId)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-}
-
-/** All registered guests. */
-export function getAllGuests(): readonly Guest[] {
-  return guests;
-}
-
-/** Single guest by ID, or undefined. */
-export function getGuestById(id: string): Guest | undefined {
-  return guestById.get(id);
 }

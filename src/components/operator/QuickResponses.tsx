@@ -11,8 +11,8 @@ interface QuickResponsesProps {
 
 /**
  * One-click grid for the response library (plan.md §15-16). Data-driven —
- * every entry in responses.json gets a button, nothing conference-specific
- * is hardcoded here.
+ * every response flagged isQuickResponse gets a button, nothing
+ * conference-specific is hardcoded here.
  */
 export function QuickResponses({ responses, activeResponseId, onSelect, disabled }: QuickResponsesProps) {
   return (

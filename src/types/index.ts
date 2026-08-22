@@ -58,34 +58,6 @@ export interface Conversation {
   updatedAt: string;
 }
 
-export interface Guest {
-  id: string;
-  name: string;
-  title?: string;
-  organization?: string;
-  bio?: string;
-  achievements?: string[];
-  introductionAudio?: string;
-}
-
-export interface Session {
-  id: string;
-  title: string;
-  speakerIds: string[];
-  startTime: string;
-  endTime: string;
-  location?: string;
-}
-
-export interface EventConfig {
-  name: string;
-  year: number;
-  theme: string;
-  description: string;
-  venue?: string;
-  sessions: Session[];
-}
-
 export type GeneratedAudio = {
   id: string;
   url: string;

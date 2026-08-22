@@ -25,12 +25,13 @@ visual design system.
 - The two tabs sync via **`BroadcastChannel`** — no server, no WebSocket, same-origin only.
   See `src/cora/broadcastChannel.ts`.
 - The response/conversation library is **MongoDB-backed** with a **local-first fallback**:
-  - `src/cora/ResponseRouter.ts` seeds an in-memory cache from bundled JSON at import time
-    (works with zero network before any fetch resolves), then layers in live data from
-    `GET /api/library`.
+  - All content — conversations and responses alike — is created, edited, and deleted
+    entirely through the operator dashboard; there's no bundled seed data. `GET /api/library`
+    is the only source `src/cora/ResponseRouter.ts`'s in-memory cache hydrates from.
   - That route reads Mongo and, on success, refreshes a snapshot file (`cache/`, gitignored);
     on Mongo failure it serves that snapshot instead of erroring — the app stays fully
-    playable read-only if the database goes down mid-event.
+    playable read-only if the database goes down mid-event (as long as it's reached Mongo
+    successfully at least once since the server started).
   - Mutations (create/edit/delete) require Mongo and fail with a clear `503` if it's down;
     they never silently write to the fallback cache.
   - An operator mutation broadcasts `LIBRARY_UPDATED` so the display tab refetches live,
@@ -65,15 +66,7 @@ remote cluster if you understand you're trading that away.
 docker compose up -d mongo
 ```
 
-### 4. Seed the library
-
-One-time (but safely re-runnable) migration of the bundled placeholder responses into Mongo:
-
-```bash
-node scripts/migrate-to-mongo.mjs
-```
-
-### 5. Run the dev server
+### 4. Run the dev server
 
 ```bash
 npm run dev
@@ -82,6 +75,10 @@ npm run dev
 Open two tabs: [http://localhost:3000/operator](http://localhost:3000/operator) and
 [http://localhost:3000/display](http://localhost:3000/display) (the display tab needs one
 click to unlock audio — browsers require a user gesture before autoplay).
+
+The library starts empty on a fresh database — drop some audio files into `public/audio/`
+(see `public/audio/README.md`) and use "+ New Conversation" in the operator dashboard to
+create your first content.
 
 ## Project structure
 
@@ -97,11 +94,7 @@ src/
     operator/              operator dashboard UI (browser, dialogs, controls)
   store/                   Zustand store
   lib/                     MongoDB client, zod schemas, offline snapshot cache
-  data/                    bundled placeholder seed content (responses/guests/event)
   types/                   shared TypeScript types
-scripts/
-  migrate-to-mongo.mjs     seeds src/data/responses.json into MongoDB
-  generate-tone-wav.mjs    regenerates the placeholder sine-tone audio files
 public/audio/              audio files referenced by responses — see public/audio/README.md
 ```
 
@@ -122,5 +115,3 @@ version control.
 - `npm run dev` — start the Next.js dev server (Turbopack)
 - `npm run build` / `npm run start` — production build/serve
 - `npm run lint` — ESLint
-- `node scripts/migrate-to-mongo.mjs` — seed/re-sync the bundled responses into MongoDB
-- `node scripts/generate-tone-wav.mjs` — regenerate placeholder sine-tone audio
