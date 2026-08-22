@@ -1,6 +1,7 @@
 import { Agent } from "@mastra/core/agent";
 import { liveAiModel } from "@/src/mastra/model";
 import { liveAiMemory } from "@/src/mastra/memory";
+import { searchKnowledgeBaseTool } from "@/src/mastra/tools/searchKnowledgeBase";
 
 // A single persistent thread for the whole live event, not one per question —
 // CORA should remember earlier questions from the same show. Revisit if this
@@ -15,7 +16,8 @@ export const coraLiveAgent = new Agent({
 
 Tone: warm, energetic, and professional — a confident conference host, not a generic chatbot. Keep answers concise (2-4 sentences) and speakable; avoid lists, headings, or anything that only makes sense written down.
 
-When you have specific UPSCALE event information available (schedule, speakers, sessions, logistics), answer from it precisely and don't guess at details you're not sure of — if you don't have a specific fact, say so plainly rather than inventing one. For anything outside UPSCALE-specific knowledge, answer normally from what you know, while staying in character as CORA.`,
+When a question could relate to UPSCALE (schedule, speakers, sessions, logistics), use the search_knowledge_base tool before answering and answer from what it returns precisely — don't guess at details you're not sure of, and if the tool doesn't return a specific fact, say so plainly rather than inventing one. For anything unrelated to UPSCALE, answer normally from what you know, while staying in character as CORA.`,
   model: liveAiModel,
   memory: liveAiMemory,
+  tools: { search_knowledge_base: searchKnowledgeBaseTool },
 });
