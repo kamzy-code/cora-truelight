@@ -11,6 +11,7 @@ import { OperatorStatusBar } from "@/src/components/operator/OperatorStatusBar";
 import { QuickResponses } from "@/src/components/operator/QuickResponses";
 import { ConversationBrowser } from "@/src/components/operator/ConversationBrowser";
 import { CreateConversationDialog } from "@/src/components/operator/CreateConversationDialog";
+import { LiveAiPanel } from "@/src/components/operator/LiveAiPanel";
 import { EditConversationDialog } from "@/src/components/operator/EditConversationDialog";
 import { EditResponseDialog } from "@/src/components/operator/EditResponseDialog";
 import { PlaybackControls } from "@/src/components/operator/PlaybackControls";
@@ -228,10 +229,10 @@ export function OperatorPanel() {
       )}
 
       <div className="grid flex-1 grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-[300px_1fr_320px]">
-        <div className="flex flex-col-reverse gap-4 overflow-y-auto">
-          <section className="rounded-lg border border-white/10 bg-white/[0.03] p-4 opacity-50">
-            <h2 className="mb-1 font-mono text-[10px] tracking-widest text-muted uppercase">Live AI</h2>
-            <p className="text-xs text-muted">Available in Phase 2.</p>
+        <div className="flex flex-col gap-4 overflow-y-auto">
+          <section className="rounded-lg border border-white/10 bg-white/[0.03] p-4">
+            <h2 className="mb-2 font-mono text-[10px] tracking-widest text-muted uppercase">Live AI</h2>
+            <LiveAiPanel />
           </section>
         </div>
 
