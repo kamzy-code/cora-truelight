@@ -44,3 +44,8 @@ next-env.d.ts
 
 # local data cache (offline fallback snapshot for the response/conversation library)
 /cache
+
+# audio content — local files referenced by responses, never uploaded/committed;
+# see public/audio/README.md, which stays tracked to explain the convention
+/public/audio/*
+!/public/audio/README.md
