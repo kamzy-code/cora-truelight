@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AudioManager } from "@/src/audio/AudioManager";
 import { useCoraStore } from "@/src/store/coraStore";
-import { getResponseById } from "@/src/cora/ResponseRouter";
+import { getResponseById, getAllResponses, getAllConversations, refetchLibrary } from "@/src/cora/ResponseRouter";
 import { useLibraryHydration } from "@/src/cora/useLibraryHydration";
 import { createCoraChannel, type BroadcastMessage } from "@/src/cora/broadcastChannel";
 import type { CoraResponse } from "@/src/types";
@@ -45,6 +45,7 @@ export function useCoraController() {
   const setPlayback = useCoraStore((s) => s.setPlayback);
   const setCurrentResponse = useCoraStore((s) => s.setCurrentResponse);
   const applyRemoteState = useCoraStore((s) => s.applyRemoteState);
+  const setLibrary = useCoraStore((s) => s.setLibrary);
   const coraState = useCoraStore((s) => s.coraState);
   const playback = useCoraStore((s) => s.playback);
   const currentResponse = useCoraStore((s) => s.currentResponse);
@@ -225,6 +226,11 @@ export function useCoraController() {
           break;
         case "PING":
           ch.postMessage({ type: "PONG", source: "display" } satisfies BroadcastMessage);
+          break;
+        case "LIBRARY_UPDATED":
+          refetchLibrary()
+            .then(() => setLibrary(getAllResponses() as CoraResponse[], getAllConversations()))
+            .catch((err) => console.error("Failed to refresh library after LIBRARY_UPDATED:", err));
           break;
       }
     }

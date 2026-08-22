@@ -10,6 +10,10 @@ interface ConversationBrowserProps {
   onSelect: (response: CoraResponse) => void;
   onToggleQuickResponse: (response: CoraResponse) => void;
   onAddParts: (conversation: Conversation) => void;
+  onEditConversation: (conversation: Conversation) => void;
+  onDeleteConversation: (conversation: Conversation) => void;
+  onEditResponse: (response: CoraResponse) => void;
+  onDeleteResponse: (response: CoraResponse) => void;
   disabled?: boolean;
 }
 
@@ -19,10 +23,21 @@ interface ResponseRowProps {
   isActive: boolean;
   onSelect: (response: CoraResponse) => void;
   onToggleQuickResponse: (response: CoraResponse) => void;
+  onEditResponse: (response: CoraResponse) => void;
+  onDeleteResponse: (response: CoraResponse) => void;
   disabled?: boolean;
 }
 
-function ResponseRow({ response, label, isActive, onSelect, onToggleQuickResponse, disabled }: ResponseRowProps) {
+function ResponseRow({
+  response,
+  label,
+  isActive,
+  onSelect,
+  onToggleQuickResponse,
+  onEditResponse,
+  onDeleteResponse,
+  disabled,
+}: ResponseRowProps) {
   return (
     <div className="flex items-center gap-1 rounded transition-colors hover:bg-white/5">
       <button
@@ -47,6 +62,22 @@ function ResponseRow({ response, label, isActive, onSelect, onToggleQuickRespons
         style={{ color: response.isQuickResponse ? "var(--color-primary)" : "var(--color-muted)" }}
       >
         {response.isQuickResponse ? "★" : "☆"}
+      </button>
+      <button
+        onClick={() => onEditResponse(response)}
+        title="Rename"
+        className="shrink-0 px-2 py-1.5 text-xs"
+        style={{ color: "var(--color-muted)" }}
+      >
+        ✎
+      </button>
+      <button
+        onClick={() => onDeleteResponse(response)}
+        title="Delete"
+        className="shrink-0 px-2 py-1.5 text-xs"
+        style={{ color: "var(--color-muted)" }}
+      >
+        ×
       </button>
     </div>
   );
@@ -77,6 +108,10 @@ export function ConversationBrowser({
   onSelect,
   onToggleQuickResponse,
   onAddParts,
+  onEditConversation,
+  onDeleteConversation,
+  onEditResponse,
+  onDeleteResponse,
   disabled,
 }: ConversationBrowserProps) {
   const [query, setQuery] = useState("");
@@ -163,6 +198,24 @@ export function ConversationBrowser({
                     >
                       + Add
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => onEditConversation(conversation)}
+                      title="Edit conversation"
+                      className="px-2 py-1.5 text-xs"
+                      style={{ color: "var(--color-muted)" }}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteConversation(conversation)}
+                      title="Delete conversation"
+                      className="px-2 py-1.5 text-xs"
+                      style={{ color: "var(--color-muted)" }}
+                    >
+                      ×
+                    </button>
                   </div>
                   {isExpanded && (
                     <div className="flex flex-col gap-0.5 border-t border-white/5 px-1 py-1">
@@ -174,6 +227,8 @@ export function ConversationBrowser({
                           isActive={part.id === activeResponseId}
                           onSelect={onSelect}
                           onToggleQuickResponse={onToggleQuickResponse}
+                          onEditResponse={onEditResponse}
+                          onDeleteResponse={onDeleteResponse}
                           disabled={disabled}
                         />
                       ))}
@@ -201,6 +256,8 @@ export function ConversationBrowser({
                       isActive={response.id === activeResponseId}
                       onSelect={onSelect}
                       onToggleQuickResponse={onToggleQuickResponse}
+                      onEditResponse={onEditResponse}
+                      onDeleteResponse={onDeleteResponse}
                       disabled={disabled}
                     />
                   ))}

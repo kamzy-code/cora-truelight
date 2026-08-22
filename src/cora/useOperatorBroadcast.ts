@@ -94,5 +94,10 @@ export function useOperatorBroadcast() {
     channel?.postMessage({ type: "SET_STATE", state: "LISTENING", source: "operator" } satisfies BroadcastMessage);
   }, [channel]);
 
-  return { sendPlayResponse, sendPause, sendResume, sendStop, sendListen };
+  /** Tells the display tab a conversation/response was created, edited, or deleted so it refetches instead of playing against a stale cache until its next manual reload. */
+  const sendLibraryUpdated = useCallback(() => {
+    channel?.postMessage({ type: "LIBRARY_UPDATED", source: "operator" } satisfies BroadcastMessage);
+  }, [channel]);
+
+  return { sendPlayResponse, sendPause, sendResume, sendStop, sendListen, sendLibraryUpdated };
 }

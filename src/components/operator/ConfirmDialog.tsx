@@ -5,6 +5,9 @@ import { useEffect, useRef } from "react";
 interface ConfirmDialogProps {
   title: string;
   message: string;
+  confirmLabel?: string;
+  /** "danger" renders the confirm button red — use for destructive/irreversible actions like delete. */
+  variant?: "primary" | "danger";
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -13,7 +16,14 @@ interface ConfirmDialogProps {
  * Modal confirmation dialog for critical actions (plan.md §37).
  * Traps focus, closes on Escape, confirms on Enter.
  */
-export function ConfirmDialog({ title, message, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({
+  title,
+  message,
+  confirmLabel = "Confirm",
+  variant = "primary",
+  onConfirm,
+  onCancel,
+}: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -39,9 +49,12 @@ export function ConfirmDialog({ title, message, onConfirm, onCancel }: ConfirmDi
           </button>
           <button
             onClick={onConfirm}
-            className="rounded bg-primary/80 px-4 py-2 text-sm font-medium text-text hover:bg-primary"
+            className="rounded px-4 py-2 text-sm font-medium text-text"
+            style={{
+              background: variant === "danger" ? "rgba(var(--color-error-rgb), 0.8)" : "rgba(var(--color-primary-rgb), 0.8)",
+            }}
           >
-            Play
+            {confirmLabel}
           </button>
         </div>
       </div>

@@ -4,13 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { useCoraStore } from "@/src/store/coraStore";
 import { useOperatorBroadcast } from "@/src/cora/useOperatorBroadcast";
 import { useLibraryHydration } from "@/src/cora/useLibraryHydration";
-import { getResponseById, getAllResponses, getAllConversations, refetchLibrary } from "@/src/cora/ResponseRouter";
+import { getAllResponses, getAllConversations, refetchLibrary } from "@/src/cora/ResponseRouter";
 import { DEFAULT_SHORTCUTS, needsConfirmation } from "@/src/cora/CoraConfig";
 import type { CoraResponse, Conversation } from "@/src/types";
 import { OperatorStatusBar } from "@/src/components/operator/OperatorStatusBar";
 import { QuickResponses } from "@/src/components/operator/QuickResponses";
 import { ConversationBrowser } from "@/src/components/operator/ConversationBrowser";
 import { CreateConversationDialog } from "@/src/components/operator/CreateConversationDialog";
+import { EditConversationDialog } from "@/src/components/operator/EditConversationDialog";
+import { EditResponseDialog } from "@/src/components/operator/EditResponseDialog";
 import { PlaybackControls } from "@/src/components/operator/PlaybackControls";
 import { ConfirmDialog } from "@/src/components/operator/ConfirmDialog";
 import { CoraOrb } from "@/src/components/cora/CoraOrb";
@@ -43,20 +45,26 @@ export function OperatorPanel() {
   const quickResponses = responses.filter((r) => r.isQuickResponse);
 
   useLibraryHydration();
-  const { sendPlayResponse, sendPause, sendResume, sendStop, sendListen } = useOperatorBroadcast();
+  const { sendPlayResponse, sendPause, sendResume, sendStop, sendListen, sendLibraryUpdated } = useOperatorBroadcast();
   const [confirmTarget, setConfirmTarget] = useState<CoraResponse | null>(null);
   const [conversationDialog, setConversationDialog] = useState<
     { existingConversation?: Conversation; existingPartsCount?: number } | null
   >(null);
+  const [editConversationTarget, setEditConversationTarget] = useState<Conversation | null>(null);
+  const [deleteConversationTarget, setDeleteConversationTarget] = useState<Conversation | null>(null);
+  const [editResponseTarget, setEditResponseTarget] = useState<CoraResponse | null>(null);
+  const [deleteResponseTarget, setDeleteResponseTarget] = useState<CoraResponse | null>(null);
+  const [libraryActionError, setLibraryActionError] = useState<string | null>(null);
 
   const handleLibrarySaved = useCallback(async () => {
     try {
       await refetchLibrary();
       setLibrary(getAllResponses() as CoraResponse[], getAllConversations());
+      sendLibraryUpdated(); // display's cache is otherwise stale until its next manual reload
     } catch (err) {
       console.error("Failed to refresh library after save:", err);
     }
-  }, [setLibrary]);
+  }, [setLibrary, sendLibraryUpdated]);
 
   const handleAddParts = useCallback(
     (conversation: Conversation) => {
@@ -65,6 +73,36 @@ export function OperatorPanel() {
     },
     [responses]
   );
+
+  const handleDeleteConversation = useCallback(async () => {
+    if (!deleteConversationTarget) return;
+    const target = deleteConversationTarget;
+    setDeleteConversationTarget(null);
+    try {
+      const res = await fetch(`/api/conversations/${target.id}`, { method: "DELETE" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `Failed to delete conversation: ${res.status}`);
+      await handleLibrarySaved();
+    } catch (err) {
+      console.error("Failed to delete conversation:", err);
+      setLibraryActionError(err instanceof Error ? err.message : "Failed to delete conversation.");
+    }
+  }, [deleteConversationTarget, handleLibrarySaved]);
+
+  const handleDeleteResponse = useCallback(async () => {
+    if (!deleteResponseTarget) return;
+    const target = deleteResponseTarget;
+    setDeleteResponseTarget(null);
+    try {
+      const res = await fetch(`/api/responses/${target.id}`, { method: "DELETE" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `Failed to delete response: ${res.status}`);
+      await handleLibrarySaved();
+    } catch (err) {
+      console.error("Failed to delete response:", err);
+      setLibraryActionError(err instanceof Error ? err.message : "Failed to delete response.");
+    }
+  }, [deleteResponseTarget, handleLibrarySaved]);
 
   const handleToggleQuickResponse = useCallback(
     async (response: CoraResponse) => {
@@ -115,14 +153,27 @@ export function OperatorPanel() {
       if (confirmTarget) return; // let the dialog own Escape/Enter while open
       if (!displayConnected) return; // shortcuts would silently no-op otherwise
 
+      // Typing into any form field (dialogs, the search box) must never be
+      // hijacked by these shortcuts — " " and "1".."8" are otherwise
+      // indistinguishable from someone just typing a space or a digit.
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+
       const key = event.key.toLowerCase();
       const shortcut = DEFAULT_SHORTCUTS.find((s) => s.key.toLowerCase() === key);
       if (!shortcut) return;
 
       event.preventDefault();
       switch (shortcut.action.kind) {
-        case "playResponse": {
-          const response = getResponseById(shortcut.action.responseId);
+        case "quickResponseSlot": {
+          // Recomputed here (not read from the outer `quickResponses`) so
+          // this closure always sees the current list without needing to
+          // resubscribe the listener on every render.
+          const currentQuickResponses = responses.filter((r) => r.isQuickResponse);
+          const response = currentQuickResponses[shortcut.action.index];
           if (response) handleSelect(response);
           break;
         }
@@ -140,7 +191,7 @@ export function OperatorPanel() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmTarget, displayConnected, handleSelect, handlePlayPause, sendStop]);
+  }, [confirmTarget, displayConnected, responses, handleSelect, handlePlayPause, sendStop]);
 
   return (
     <div className="flex h-screen w-screen flex-col bg-background text-text">
@@ -158,6 +209,18 @@ export function OperatorPanel() {
         >
           <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: "var(--color-error)" }} />
           Display not connected — open /display to enable playback
+        </div>
+      )}
+
+      {libraryActionError && (
+        <div
+          className="flex items-center justify-between gap-2 border-b px-4 py-2 text-xs"
+          style={{ borderColor: "rgba(var(--color-error-rgb), 0.3)", background: "rgba(var(--color-error-rgb), 0.08)", color: "var(--color-error)" }}
+        >
+          <span>{libraryActionError}</span>
+          <button type="button" onClick={() => setLibraryActionError(null)} className="uppercase">
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -191,6 +254,10 @@ export function OperatorPanel() {
               onSelect={handleSelect}
               onToggleQuickResponse={handleToggleQuickResponse}
               onAddParts={handleAddParts}
+              onEditConversation={setEditConversationTarget}
+              onDeleteConversation={setDeleteConversationTarget}
+              onEditResponse={setEditResponseTarget}
+              onDeleteResponse={setDeleteResponseTarget}
               disabled={!displayConnected}
             />
           </section>
@@ -222,6 +289,7 @@ export function OperatorPanel() {
         <ConfirmDialog
           title={`Play "${confirmTarget.title}"?`}
           message="This response requires confirmation before playing."
+          confirmLabel="Play"
           onConfirm={() => {
             play(confirmTarget);
             setConfirmTarget(null);
@@ -236,6 +304,44 @@ export function OperatorPanel() {
           existingPartsCount={conversationDialog.existingPartsCount}
           onClose={() => setConversationDialog(null)}
           onSaved={handleLibrarySaved}
+        />
+      )}
+
+      {editConversationTarget && (
+        <EditConversationDialog
+          conversation={editConversationTarget}
+          onClose={() => setEditConversationTarget(null)}
+          onSaved={handleLibrarySaved}
+        />
+      )}
+
+      {editResponseTarget && (
+        <EditResponseDialog
+          response={editResponseTarget}
+          onClose={() => setEditResponseTarget(null)}
+          onSaved={handleLibrarySaved}
+        />
+      )}
+
+      {deleteConversationTarget && (
+        <ConfirmDialog
+          title={`Delete "${deleteConversationTarget.title}"?`}
+          message={`This will also delete its ${responses.filter((r) => r.conversationId === deleteConversationTarget.id).length} part(s). This cannot be undone.`}
+          confirmLabel="Delete"
+          variant="danger"
+          onConfirm={handleDeleteConversation}
+          onCancel={() => setDeleteConversationTarget(null)}
+        />
+      )}
+
+      {deleteResponseTarget && (
+        <ConfirmDialog
+          title={`Delete "${deleteResponseTarget.title}"?`}
+          message="This cannot be undone."
+          confirmLabel="Delete"
+          variant="danger"
+          onConfirm={handleDeleteResponse}
+          onCancel={() => setDeleteResponseTarget(null)}
         />
       )}
     </div>

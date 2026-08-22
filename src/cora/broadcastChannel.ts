@@ -11,6 +11,7 @@ export type BroadcastMessage =
   | { type: "PAUSE"; source: "operator" }
   | { type: "RESUME"; source: "operator" }
   | { type: "STOP"; source: "operator" }
+  | { type: "LIBRARY_UPDATED"; source: "operator" }
   | {
       type: "STATE_SYNC";
       payload: { coraState: CoraState; playback: PlaybackState; currentResponse: CoraResponse | null };
