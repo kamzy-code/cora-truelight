@@ -4,12 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { useCoraStore } from "@/src/store/coraStore";
 import { useOperatorBroadcast } from "@/src/cora/useOperatorBroadcast";
 import { useLibraryHydration } from "@/src/cora/useLibraryHydration";
-import { getResponseById } from "@/src/cora/ResponseRouter";
+import { getResponseById, getAllResponses, getAllConversations, refetchLibrary } from "@/src/cora/ResponseRouter";
 import { DEFAULT_SHORTCUTS, needsConfirmation } from "@/src/cora/CoraConfig";
-import type { CoraResponse } from "@/src/types";
+import type { CoraResponse, Conversation } from "@/src/types";
 import { OperatorStatusBar } from "@/src/components/operator/OperatorStatusBar";
 import { QuickResponses } from "@/src/components/operator/QuickResponses";
 import { ConversationBrowser } from "@/src/components/operator/ConversationBrowser";
+import { CreateConversationDialog } from "@/src/components/operator/CreateConversationDialog";
 import { PlaybackControls } from "@/src/components/operator/PlaybackControls";
 import { ConfirmDialog } from "@/src/components/operator/ConfirmDialog";
 import { CoraOrb } from "@/src/components/cora/CoraOrb";
@@ -38,11 +39,32 @@ export function OperatorPanel() {
   const responses = useCoraStore((s) => s.library.responses);
   const conversations = useCoraStore((s) => s.library.conversations);
   const patchLibraryResponse = useCoraStore((s) => s.patchLibraryResponse);
+  const setLibrary = useCoraStore((s) => s.setLibrary);
   const quickResponses = responses.filter((r) => r.isQuickResponse);
 
   useLibraryHydration();
   const { sendPlayResponse, sendPause, sendResume, sendStop, sendListen } = useOperatorBroadcast();
   const [confirmTarget, setConfirmTarget] = useState<CoraResponse | null>(null);
+  const [conversationDialog, setConversationDialog] = useState<
+    { existingConversation?: Conversation; existingPartsCount?: number } | null
+  >(null);
+
+  const handleLibrarySaved = useCallback(async () => {
+    try {
+      await refetchLibrary();
+      setLibrary(getAllResponses() as CoraResponse[], getAllConversations());
+    } catch (err) {
+      console.error("Failed to refresh library after save:", err);
+    }
+  }, [setLibrary]);
+
+  const handleAddParts = useCallback(
+    (conversation: Conversation) => {
+      const existingPartsCount = responses.filter((r) => r.conversationId === conversation.id).length;
+      setConversationDialog({ existingConversation: conversation, existingPartsCount });
+    },
+    [responses]
+  );
 
   const handleToggleQuickResponse = useCallback(
     async (response: CoraResponse) => {
@@ -152,13 +174,23 @@ export function OperatorPanel() {
           </section>
 
           <section>
-            <h2 className="mb-2 font-mono text-[10px] tracking-widest text-muted uppercase">Conversations &amp; Responses</h2>
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="font-mono text-[10px] tracking-widest text-muted uppercase">Conversations &amp; Responses</h2>
+              <button
+                type="button"
+                onClick={() => setConversationDialog({})}
+                className="rounded border border-white/10 px-2 py-1 font-mono text-[9px] uppercase text-primary hover:border-white/20"
+              >
+                + New Conversation
+              </button>
+            </div>
             <ConversationBrowser
               responses={responses}
               conversations={conversations}
               activeResponseId={currentResponse?.id}
               onSelect={handleSelect}
               onToggleQuickResponse={handleToggleQuickResponse}
+              onAddParts={handleAddParts}
               disabled={!displayConnected}
             />
           </section>
@@ -195,6 +227,15 @@ export function OperatorPanel() {
             setConfirmTarget(null);
           }}
           onCancel={() => setConfirmTarget(null)}
+        />
+      )}
+
+      {conversationDialog && (
+        <CreateConversationDialog
+          existingConversation={conversationDialog.existingConversation}
+          existingPartsCount={conversationDialog.existingPartsCount}
+          onClose={() => setConversationDialog(null)}
+          onSaved={handleLibrarySaved}
         />
       )}
     </div>

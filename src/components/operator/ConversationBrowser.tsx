@@ -9,6 +9,7 @@ interface ConversationBrowserProps {
   activeResponseId?: string;
   onSelect: (response: CoraResponse) => void;
   onToggleQuickResponse: (response: CoraResponse) => void;
+  onAddParts: (conversation: Conversation) => void;
   disabled?: boolean;
 }
 
@@ -75,6 +76,7 @@ export function ConversationBrowser({
   activeResponseId,
   onSelect,
   onToggleQuickResponse,
+  onAddParts,
   disabled,
 }: ConversationBrowserProps) {
   const [query, setQuery] = useState("");
@@ -140,20 +142,28 @@ export function ConversationBrowser({
               const isExpanded = autoExpand || expanded.has(conversation.id);
               return (
                 <div key={conversation.id} className="rounded border border-white/5">
-                  <button
-                    type="button"
-                    onClick={() => toggleExpanded(conversation.id)}
-                    className="flex w-full items-center justify-between px-2 py-1.5 text-left text-xs"
-                  >
-                    <span className="flex items-center gap-2">
+                  <div className="flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpanded(conversation.id)}
+                      className="flex flex-1 items-center gap-2 px-2 py-1.5 text-left text-xs"
+                    >
                       <span style={{ color: "var(--color-muted)" }}>{isExpanded ? "▾" : "▸"}</span>
                       <span>{conversation.title}</span>
                       <span className="font-mono text-[9px] text-muted uppercase">{conversation.category}</span>
-                    </span>
+                    </button>
                     <span className="font-mono text-[9px] text-muted">
                       {parts.length} part{parts.length === 1 ? "" : "s"}
                     </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => onAddParts(conversation)}
+                      className="px-2 py-1.5 font-mono text-[9px] uppercase"
+                      style={{ color: "var(--color-primary)" }}
+                    >
+                      + Add
+                    </button>
+                  </div>
                   {isExpanded && (
                     <div className="flex flex-col gap-0.5 border-t border-white/5 px-1 py-1">
                       {partsToShow.map((part, index) => (
