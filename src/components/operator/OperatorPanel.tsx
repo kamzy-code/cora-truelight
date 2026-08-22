@@ -227,7 +227,14 @@ export function OperatorPanel() {
         </div>
       )}
 
-      <div className="grid flex-1 grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-[1fr_320px]">
+      <div className="grid flex-1 grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-[300px_1fr_320px]">
+        <div className="flex flex-col-reverse gap-4 overflow-y-auto">
+          <section className="rounded-lg border border-white/10 bg-white/[0.03] p-4 opacity-50">
+            <h2 className="mb-1 font-mono text-[10px] tracking-widest text-muted uppercase">Live AI</h2>
+            <p className="text-xs text-muted">Available in Phase 2.</p>
+          </section>
+        </div>
+
         <div className="flex flex-col gap-6 overflow-y-auto pr-2">
           <section>
             <h2 className="mb-2 font-mono text-[10px] tracking-widest text-muted uppercase">Quick Responses</h2>
@@ -263,11 +270,6 @@ export function OperatorPanel() {
               onDeleteResponse={setDeleteResponseTarget}
               disabled={!displayConnected}
             />
-          </section>
-
-          <section className="rounded-lg border border-white/10 bg-white/[0.03] p-4 opacity-50">
-            <h2 className="mb-1 font-mono text-[10px] tracking-widest text-muted uppercase">Live AI</h2>
-            <p className="text-xs text-muted">Available in Phase 2.</p>
           </section>
         </div>
 
