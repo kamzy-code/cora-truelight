@@ -40,6 +40,7 @@ export function OperatorPanel() {
   const displayConnected = useCoraStore((s) => s.operator.displayConnected);
   const responses = useCoraStore((s) => s.library.responses);
   const conversations = useCoraStore((s) => s.library.conversations);
+  const libraryStatus = useCoraStore((s) => s.library.status);
   const patchLibraryResponse = useCoraStore((s) => s.patchLibraryResponse);
   const setLibrary = useCoraStore((s) => s.setLibrary);
   const quickResponses = responses.filter((r) => r.isQuickResponse);
@@ -63,6 +64,7 @@ export function OperatorPanel() {
       sendLibraryUpdated(); // display's cache is otherwise stale until its next manual reload
     } catch (err) {
       console.error("Failed to refresh library after save:", err);
+      setLibraryActionError("Saved, but couldn't refresh the view — the change is safe, reload if the list looks stale.");
     }
   }, [setLibrary, sendLibraryUpdated]);
 
@@ -198,6 +200,7 @@ export function OperatorPanel() {
       <OperatorStatusBar
         coraState={coraState}
         displayConnected={displayConnected}
+        libraryStatus={libraryStatus}
         onListen={sendListen}
         onStop={sendStop}
       />

@@ -1,4 +1,5 @@
 import type { CoraState } from "@/src/types";
+import type { LibraryStatus } from "@/src/store/coraStore";
 
 const STATE_LABEL: Record<CoraState, string> = {
   IDLE: "ONLINE",
@@ -9,9 +10,17 @@ const STATE_LABEL: Record<CoraState, string> = {
   ERROR: "TEMPORARILY UNAVAILABLE",
 };
 
+const LIBRARY_STATUS_LABEL: Record<LibraryStatus, string> = {
+  idle: "LIBRARY SYNCING",
+  loading: "LIBRARY SYNCING",
+  ready: "LIBRARY SYNCED",
+  error: "LIBRARY SYNC ERROR",
+};
+
 interface OperatorStatusBarProps {
   coraState: CoraState;
   displayConnected: boolean;
+  libraryStatus: LibraryStatus;
   onListen: () => void;
   onStop: () => void;
 }
@@ -41,9 +50,11 @@ function StopIcon() {
  * pacing a longer THINKING beat once a response is then chosen — until the
  * operator either plays something or hits stop.
  */
-export function OperatorStatusBar({ coraState, displayConnected, onListen, onStop }: OperatorStatusBarProps) {
+export function OperatorStatusBar({ coraState, displayConnected, libraryStatus, onListen, onStop }: OperatorStatusBarProps) {
   const isError = coraState === "ERROR";
   const isIdle = coraState === "IDLE";
+  const libraryColor =
+    libraryStatus === "error" ? "var(--color-error)" : libraryStatus === "ready" ? "var(--color-secondary)" : "var(--color-muted)";
 
   return (
     <header className="flex items-center justify-between border-b border-white/8 px-4 py-3">
@@ -74,6 +85,16 @@ export function OperatorStatusBar({ coraState, displayConnected, onListen, onSto
           </button>
         </div>
         <div className="flex items-center gap-4 font-mono text-xs tracking-widest uppercase">
+          <span className="flex items-center gap-1.5" style={{ color: libraryColor }}>
+            <span
+              className="inline-block h-1.5 w-1.5 rounded-full"
+              style={{
+                background: libraryColor,
+                boxShadow: libraryStatus === "error" ? `0 0 6px ${libraryColor}` : "none",
+              }}
+            />
+            {LIBRARY_STATUS_LABEL[libraryStatus]}
+          </span>
           <span className="flex items-center gap-1.5 text-muted">
             <span
               className="inline-block h-1.5 w-1.5 rounded-full"
