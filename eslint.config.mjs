@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Mastra's dev-server build output (gitignored, see .gitignore) — huge
+    // bundled files that aren't source and OOM eslint if scanned.
+    ".mastra/**",
   ]),
 ]);
 

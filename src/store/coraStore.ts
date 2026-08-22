@@ -36,6 +36,8 @@ interface CoraStore {
   send: (event: CoraEvent) => void;
   /** Mirrors an already-validated remote state (from a BroadcastChannel STATE_SYNC) — bypasses local transition validation. */
   applyRemoteState: (coraState: CoraState) => void;
+  /** Forces the local state machine back to IDLE from wherever it is (no-op if already there) — the shared "abandon whatever's happening" escape hatch used by the operator's Stop control and Live AI's review flow alike. */
+  forceIdle: () => void;
   setCurrentResponse: (response: CoraResponse | null) => void;
   setCurrentAudio: (audio: { url: string; duration?: number } | null) => void;
   setPlayback: (playback: Partial<PlaybackState>) => void;
@@ -91,6 +93,12 @@ export const useCoraStore = create<CoraStore>((set, get) => ({
   },
 
   applyRemoteState: (coraState) => set({ coraState }),
+  forceIdle: () => {
+    const current = get().coraState;
+    if (current === "IDLE") return;
+    if (current === "ERROR") get().send({ type: "RESOLVE" });
+    else get().send({ type: "STOP" });
+  },
   setCurrentResponse: (response) => set({ currentResponse: response }),
   setCurrentAudio: (audio) => set({ currentAudio: audio }),
   setPlayback: (playback) => set((s) => ({ playback: { ...s.playback, ...playback } })),

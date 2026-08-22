@@ -12,6 +12,9 @@ export type CoraEvent =
 const transitions: Record<CoraState, Partial<Record<CoraEvent["type"], CoraState>>> = {
   IDLE: {
     LISTEN: "LISTENING",
+    // Live AI enters straight into THINKING when the operator hits "Ask" —
+    // there's no audio cue to "listen" for, unlike a manually-triggered mic.
+    THINK: "THINKING",
     SPEAK: "SPEAKING",
     GENERATE: "GENERATING",
     ERROR: "ERROR",
@@ -27,6 +30,10 @@ const transitions: Record<CoraState, Partial<Record<CoraEvent["type"], CoraState
     // to SPEAKING instead of round-tripping through IDLE — there's no
     // generation step for content that already exists on disk.
     SPEAK: "SPEAKING",
+    // Live AI: stays THINKING for as long as the LLM answer sits unapproved
+    // (even after the request itself resolves) and only advances once the
+    // operator approves it, at which point TTS generation would begin.
+    GENERATE: "GENERATING",
     STOP: "IDLE",
     ERROR: "ERROR",
   },

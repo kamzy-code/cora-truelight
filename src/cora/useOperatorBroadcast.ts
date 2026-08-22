@@ -20,6 +20,8 @@ export function useOperatorBroadcast() {
   const setCurrentResponse = useCoraStore((s) => s.setCurrentResponse);
   const setError = useCoraStore((s) => s.setError);
   const setOperator = useCoraStore((s) => s.setOperator);
+  const send = useCoraStore((s) => s.send);
+  const forceIdle = useCoraStore((s) => s.forceIdle);
   const lastSeenRef = useRef(0);
 
   useEffect(() => {
@@ -86,13 +88,20 @@ export function useOperatorBroadcast() {
     channel?.postMessage({ type: "RESUME", source: "operator" } satisfies BroadcastMessage);
   }, [channel]);
 
+  // Also drive the local state machine directly (not just the broadcast) —
+  // these controls double as the escape hatch out of a Live AI review
+  // (THINKING/GENERATING), which never touches the display at all, and
+  // otherwise wouldn't visibly respond until a connected display's
+  // STATE_SYNC echoed back.
   const sendStop = useCallback(() => {
     channel?.postMessage({ type: "STOP", source: "operator" } satisfies BroadcastMessage);
-  }, [channel]);
+    forceIdle();
+  }, [channel, forceIdle]);
 
   const sendListen = useCallback(() => {
     channel?.postMessage({ type: "SET_STATE", state: "LISTENING", source: "operator" } satisfies BroadcastMessage);
-  }, [channel]);
+    send({ type: "LISTEN" });
+  }, [channel, send]);
 
   /** Tells the display tab a conversation/response was created, edited, or deleted so it refetches instead of playing against a stale cache until its next manual reload. */
   const sendLibraryUpdated = useCallback(() => {

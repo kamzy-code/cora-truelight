@@ -65,8 +65,8 @@ export function OperatorStatusBar({ coraState, displayConnected, libraryStatus, 
         <div className="flex items-center gap-1.5">
           <button
             onClick={onListen}
-            disabled={!isIdle || !displayConnected}
-            title={displayConnected ? "Start listening" : "Display not connected"}
+            disabled={!isIdle}
+            title="Start listening"
             className="flex h-7 w-7 items-center justify-center rounded-full border transition-colors disabled:opacity-30"
             style={{
               borderColor: coraState === "LISTENING" ? "var(--color-primary)" : "rgba(255,255,255,0.15)",
@@ -77,8 +77,8 @@ export function OperatorStatusBar({ coraState, displayConnected, libraryStatus, 
           </button>
           <button
             onClick={onStop}
-            disabled={isIdle || !displayConnected}
-            title={displayConnected ? "Stop" : "Display not connected"}
+            disabled={isIdle}
+            title="Stop"
             className="flex h-7 w-7 items-center justify-center rounded-full border border-white/15 text-text transition-colors hover:border-error/60 hover:text-error disabled:opacity-30"
           >
             <StopIcon />
