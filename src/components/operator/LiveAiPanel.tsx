@@ -1,34 +1,51 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useCoraStore } from "@/src/store/coraStore";
+import type { GeneratedAudio } from "@/src/types";
+
+interface LiveAiPanelProps {
+  displayConnected: boolean;
+  sendPlayGeneratedAudio: (audio: GeneratedAudio) => void;
+}
 
 /**
  * Operator-typed Q&A against the CORA live agent (design.md Live AI panel).
- * Text-only for now — the answer is reviewed here before it's ever spoken;
- * "Approve" marks it reviewed but doesn't play anything yet, since TTS
- * (ElevenLabs) is a later phase. Ask/Regenerate hit /api/live-ai/ask, which
- * runs the same persistent event-long thread every time.
+ * Ask/Regenerate hit /api/live-ai/ask, which runs the same persistent
+ * event-long thread every time; Approve triggers /api/live-ai/speak
+ * (ElevenLabs) and, once audio is ready, a separate "Play on Stage" gesture
+ * actually broadcasts it to the display — approving text and committing to
+ * speak it out loud are kept as two distinct, deliberate steps.
  *
- * Drives CORA's shared state machine directly (not broadcast to /display,
- * so the audience never sees CORA "think" about an answer that might get
- * rejected): asking holds THINKING for as long as the answer sits
- * unapproved — even after the LLM request itself resolves — Approve moves
- * to GENERATING (where TTS generation will plug in), and the existing
+ * Drives CORA's shared state machine directly while reviewing (not
+ * broadcast to /display, so the audience never sees CORA "think" about an
+ * answer that might get rejected): asking holds THINKING for as long as the
+ * answer sits unapproved — even after the LLM request itself resolves —
+ * Approve moves to GENERATING while TTS audio is prepared, and the existing
  * Stop/Listen operator controls double as an "abandon this review" escape
  * hatch back to IDLE/LISTENING, which the UI below reacts to automatically
- * since "approved" is derived from coraState rather than tracked separately.
+ * since "approved" is derived from coraState rather than tracked
+ * separately. Only the final "Play on Stage" click ever touches the
+ * display — display's own playAudioNow takes it from there into SPEAKING,
+ * echoed back like any other playback.
  */
-export function LiveAiPanel() {
+export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio }: LiveAiPanelProps) {
   const question = useCoraStore((s) => s.liveAi.question);
   const generatedText = useCoraStore((s) => s.liveAi.generatedText);
   const generationStatus = useCoraStore((s) => s.liveAi.generationStatus);
+  const ttsStatus = useCoraStore((s) => s.liveAi.ttsStatus);
+  const generatedAudio = useCoraStore((s) => s.liveAi.generatedAudio);
   const error = useCoraStore((s) => s.liveAi.error);
   const setLiveAi = useCoraStore((s) => s.setLiveAi);
   const resetLiveAi = useCoraStore((s) => s.resetLiveAi);
   const coraState = useCoraStore((s) => s.coraState);
   const send = useCoraStore((s) => s.send);
   const forceIdle = useCoraStore((s) => s.forceIdle);
+  // Once this answer has actually been sent to the stage, the review step is
+  // done — coraState alone can't tell "never played" apart from "played and
+  // now back to IDLE" (both look the same once playback ends), so this is
+  // tracked separately and cleared whenever a fresh answer starts.
+  const [hasPlayedOnStage, setHasPlayedOnStage] = useState(false);
 
   const enterThinking = useCallback(() => {
     if (useCoraStore.getState().coraState !== "THINKING") {
@@ -40,7 +57,14 @@ export function LiveAiPanel() {
   const ask = useCallback(
     async (q: string) => {
       enterThinking();
-      setLiveAi({ generationStatus: "pending", error: null, generatedText: "" });
+      setHasPlayedOnStage(false);
+      setLiveAi({
+        generationStatus: "pending",
+        error: null,
+        generatedText: "",
+        ttsStatus: "idle",
+        generatedAudio: null,
+      });
       try {
         const res = await fetch("/api/live-ai/ask", {
           method: "POST",
@@ -62,12 +86,38 @@ export function LiveAiPanel() {
     [enterThinking, setLiveAi]
   );
 
+  const generateAudio = useCallback(
+    async (text: string) => {
+      setLiveAi({ ttsStatus: "pending", error: null });
+      try {
+        const res = await fetch("/api/live-ai/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error ?? `Request failed: ${res.status}`);
+        setLiveAi({
+          ttsStatus: "success",
+          generatedAudio: { id: body.id, url: body.url, text: body.text } satisfies GeneratedAudio,
+        });
+      } catch (err) {
+        setLiveAi({
+          ttsStatus: "error",
+          error: err instanceof Error ? err.message : "Failed to generate audio.",
+        });
+      }
+    },
+    [setLiveAi]
+  );
+
   const isPending = generationStatus === "pending";
   const hasAnswer = generationStatus === "success" && generatedText.length > 0;
   // Approval is a state-machine transition, not separately tracked — pressing
   // the operator's existing Stop/Listen controls while reviewing falls back
   // out of "approved" automatically, since those force coraState elsewhere.
   const isApproved = coraState === "GENERATING" || coraState === "SPEAKING";
+  const isSpeaking = coraState === "SPEAKING";
 
   const handleAsk = useCallback(() => {
     const q = question.trim();
@@ -83,16 +133,29 @@ export function LiveAiPanel() {
 
   const handleReject = useCallback(() => {
     forceIdle();
-    setLiveAi({ generatedText: "", generationStatus: "idle", error: null });
+    setHasPlayedOnStage(false);
+    setLiveAi({ generatedText: "", generationStatus: "idle", error: null, ttsStatus: "idle", generatedAudio: null });
   }, [forceIdle, setLiveAi]);
 
   const handleApprove = useCallback(() => {
     enterThinking(); // no-op if already THINKING; recovers if Stop/Listen moved us elsewhere
     send({ type: "GENERATE" });
-  }, [enterThinking, send]);
+    // Re-approving after a Stop/Listen override shouldn't re-bill ElevenLabs
+    // for text that's already been generated.
+    const { ttsStatus: currentTtsStatus, generatedAudio: currentAudio } = useCoraStore.getState().liveAi;
+    if (currentTtsStatus === "success" && currentAudio) return;
+    void generateAudio(generatedText);
+  }, [enterThinking, send, generateAudio, generatedText]);
+
+  const handlePlayOnStage = useCallback(() => {
+    if (!generatedAudio) return;
+    sendPlayGeneratedAudio(generatedAudio);
+    setHasPlayedOnStage(true);
+  }, [generatedAudio, sendPlayGeneratedAudio]);
 
   const handleNewQuestion = useCallback(() => {
     forceIdle();
+    setHasPlayedOnStage(false);
     resetLiveAi();
   }, [forceIdle, resetLiveAi]);
 
@@ -102,7 +165,7 @@ export function LiveAiPanel() {
         value={question}
         onChange={(e) => setLiveAi({ question: e.target.value })}
         placeholder="Type the audience's question…"
-        disabled={isPending || isApproved}
+        disabled={isPending || isApproved || hasPlayedOnStage}
         rows={3}
         className="w-full resize-none rounded border border-white/10 bg-white/[0.02] p-2 text-sm placeholder:text-muted focus:border-primary/60 focus:outline-none disabled:opacity-50"
       />
@@ -128,14 +191,65 @@ export function LiveAiPanel() {
         <div className="flex flex-col gap-2 rounded border border-white/10 bg-white/[0.02] p-3">
           <p className="text-sm">{generatedText}</p>
 
-          {isApproved ? (
+          {hasPlayedOnStage ? (
             <>
               <p
                 className="font-mono text-[10px] tracking-widest uppercase"
                 style={{ color: "var(--color-primary)" }}
               >
-                ✓ Approved — text-to-speech arrives in a later phase
+                {isSpeaking ? "♪ Speaking on stage…" : "✓ Played on stage"}
               </p>
+              {!isSpeaking && (
+                <button
+                  type="button"
+                  onClick={handlePlayOnStage}
+                  disabled={!displayConnected}
+                  title={displayConnected ? "Play it again" : "Display not connected"}
+                  className="rounded border border-white/10 py-2 text-sm font-medium hover:border-primary/60 disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  Replay
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleNewQuestion}
+                className="rounded border border-white/10 py-2 text-sm font-medium hover:border-primary/60"
+              >
+                Ask Another Question
+              </button>
+            </>
+          ) : isApproved ? (
+            <>
+              <p
+                className="font-mono text-[10px] tracking-widest uppercase"
+                style={{ color: "var(--color-primary)" }}
+              >
+                {ttsStatus === "success"
+                  ? "✓ Audio ready"
+                  : ttsStatus === "error"
+                    ? "✗ Audio generation failed"
+                    : "Generating audio…"}
+              </p>
+              {ttsStatus === "success" && (
+                <button
+                  type="button"
+                  onClick={handlePlayOnStage}
+                  disabled={!displayConnected}
+                  title={displayConnected ? undefined : "Display not connected"}
+                  className="rounded border border-primary/40 py-2 text-sm font-medium text-primary hover:border-primary/70 disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  Play on Stage
+                </button>
+              )}
+              {ttsStatus === "error" && (
+                <button
+                  type="button"
+                  onClick={() => void generateAudio(generatedText)}
+                  className="rounded border border-white/10 py-2 text-sm font-medium hover:border-primary/60"
+                >
+                  Retry Audio Generation
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleNewQuestion}

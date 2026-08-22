@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCoraStore } from "@/src/store/coraStore";
 import { createCoraChannel, type BroadcastMessage } from "@/src/cora/broadcastChannel";
+import type { GeneratedAudio } from "@/src/types";
 
 const HEARTBEAT_INTERVAL_MS = 2000;
 const CONNECTION_TIMEOUT_MS = 5000;
@@ -108,5 +109,21 @@ export function useOperatorBroadcast() {
     channel?.postMessage({ type: "LIBRARY_UPDATED", source: "operator" } satisfies BroadcastMessage);
   }, [channel]);
 
-  return { sendPlayResponse, sendPause, sendResume, sendStop, sendListen, sendLibraryUpdated };
+  /** Plays an approved, already-generated Live AI answer on the display — the one moment Live AI touches the display at all. Display's own playAudioNow takes it from there (SPEAK -> ... -> RESOLVE), echoed back via STATE_SYNC like any other playback. */
+  const sendPlayGeneratedAudio = useCallback(
+    (audio: GeneratedAudio) => {
+      channel?.postMessage({ type: "PLAY_GENERATED_AUDIO", audio, source: "operator" } satisfies BroadcastMessage);
+    },
+    [channel]
+  );
+
+  return {
+    sendPlayResponse,
+    sendPause,
+    sendResume,
+    sendStop,
+    sendListen,
+    sendLibraryUpdated,
+    sendPlayGeneratedAudio,
+  };
 }

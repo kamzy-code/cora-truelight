@@ -51,6 +51,10 @@ export const liveAiAskSchema = z.object({
   question: z.string().trim().min(1),
 });
 
+export const liveAiSpeakSchema = z.object({
+  text: z.string().trim().min(1),
+});
+
 export const updateResponseSchema = z
   .object({
     title: z.string().trim().min(1),
