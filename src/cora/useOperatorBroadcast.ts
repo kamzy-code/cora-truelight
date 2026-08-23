@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCoraStore } from "@/src/store/coraStore";
 import { createCoraChannel, type BroadcastMessage } from "@/src/cora/broadcastChannel";
-import type { GeneratedAudio } from "@/src/types";
+import type { CoraState, GeneratedAudio } from "@/src/types";
 
 const HEARTBEAT_INTERVAL_MS = 2000;
 const CONNECTION_TIMEOUT_MS = 5000;
@@ -91,18 +91,25 @@ export function useOperatorBroadcast() {
 
   // Also drive the local state machine directly (not just the broadcast) —
   // these controls double as the escape hatch out of a Live AI review
-  // (THINKING/GENERATING), which never touches the display at all, and
-  // otherwise wouldn't visibly respond until a connected display's
-  // STATE_SYNC echoed back.
+  // (THINKING/GENERATING), so the operator's own preview updates instantly
+  // rather than waiting on a connected display's STATE_SYNC to echo back.
   const sendStop = useCallback(() => {
     channel?.postMessage({ type: "STOP", source: "operator" } satisfies BroadcastMessage);
     forceIdle();
   }, [channel, forceIdle]);
 
+  /** Forces CORA into an arbitrary state on both the display (unconditionally, via applyRemoteState) and locally — Live AI's THINKING/GENERATING review states use this to stay visible on stage, not just to the operator. */
+  const sendSetState = useCallback(
+    (state: CoraState) => {
+      channel?.postMessage({ type: "SET_STATE", state, source: "operator" } satisfies BroadcastMessage);
+    },
+    [channel]
+  );
+
   const sendListen = useCallback(() => {
-    channel?.postMessage({ type: "SET_STATE", state: "LISTENING", source: "operator" } satisfies BroadcastMessage);
+    sendSetState("LISTENING");
     send({ type: "LISTEN" });
-  }, [channel, send]);
+  }, [sendSetState, send]);
 
   /** Tells the display tab a conversation/response was created, edited, or deleted so it refetches instead of playing against a stale cache until its next manual reload. */
   const sendLibraryUpdated = useCallback(() => {
@@ -123,6 +130,7 @@ export function useOperatorBroadcast() {
     sendResume,
     sendStop,
     sendListen,
+    sendSetState,
     sendLibraryUpdated,
     sendPlayGeneratedAudio,
   };

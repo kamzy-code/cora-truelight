@@ -2,11 +2,14 @@
 
 import { useCallback, useState } from "react";
 import { useCoraStore } from "@/src/store/coraStore";
-import type { GeneratedAudio } from "@/src/types";
+import type { CoraState, GeneratedAudio } from "@/src/types";
 
 interface LiveAiPanelProps {
   displayConnected: boolean;
   sendPlayGeneratedAudio: (audio: GeneratedAudio) => void;
+  sendSetState: (state: CoraState) => void;
+  /** Broadcasts a real STOP (halts display audio too, not just the visual state) plus the local reset — used instead of a bare sendSetState("IDLE") so an unrelated quick-response or a previous Live AI answer still playing on stage always gets silenced before this panel repurposes coraState. */
+  sendStop: () => void;
 }
 
 /**
@@ -17,19 +20,20 @@ interface LiveAiPanelProps {
  * actually broadcasts it to the display — approving text and committing to
  * speak it out loud are kept as two distinct, deliberate steps.
  *
- * Drives CORA's shared state machine directly while reviewing (not
- * broadcast to /display, so the audience never sees CORA "think" about an
- * answer that might get rejected): asking holds THINKING for as long as the
- * answer sits unapproved — even after the LLM request itself resolves —
- * Approve moves to GENERATING while TTS audio is prepared, and the existing
- * Stop/Listen operator controls double as an "abandon this review" escape
- * hatch back to IDLE/LISTENING, which the UI below reacts to automatically
- * since "approved" is derived from coraState rather than tracked
- * separately. Only the final "Play on Stage" click ever touches the
- * display — display's own playAudioNow takes it from there into SPEAKING,
- * echoed back like any other playback.
+ * Every review-state change is broadcast to /display via sendSetState (in
+ * addition to updating locally) so the audience-facing screen shows CORA
+ * thinking/preparing a response live, not just the operator's own preview:
+ * asking holds THINKING for as long as the answer sits unapproved — even
+ * after the LLM request itself resolves — Approve moves to GENERATING while
+ * TTS audio is prepared, and the existing Stop/Listen operator controls
+ * double as an "abandon this review" escape hatch back to IDLE/LISTENING
+ * (those already broadcast today), which the UI below reacts to
+ * automatically since "approved" is derived from coraState rather than
+ * tracked separately. "Play on Stage" is a separate, distinct broadcast —
+ * display's own playAudioNow takes it from there into SPEAKING, echoed back
+ * like any other playback.
  */
-export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio }: LiveAiPanelProps) {
+export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio, sendSetState, sendStop }: LiveAiPanelProps) {
   const question = useCoraStore((s) => s.liveAi.question);
   const generatedText = useCoraStore((s) => s.liveAi.generatedText);
   const generationStatus = useCoraStore((s) => s.liveAi.generationStatus);
@@ -40,7 +44,6 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio }: LiveAi
   const resetLiveAi = useCoraStore((s) => s.resetLiveAi);
   const coraState = useCoraStore((s) => s.coraState);
   const send = useCoraStore((s) => s.send);
-  const forceIdle = useCoraStore((s) => s.forceIdle);
   // Once this answer has actually been sent to the stage, the review step is
   // done — coraState alone can't tell "never played" apart from "played and
   // now back to IDLE" (both look the same once playback ends), so this is
@@ -49,10 +52,11 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio }: LiveAi
 
   const enterThinking = useCallback(() => {
     if (useCoraStore.getState().coraState !== "THINKING") {
-      forceIdle();
+      sendStop(); // real stop first — silences any unrelated audio still playing on stage
       send({ type: "THINK" });
     }
-  }, [forceIdle, send]);
+    sendSetState("THINKING"); // unconditional — cheap to re-send, and self-heals if display missed an earlier one
+  }, [sendStop, send, sendSetState]);
 
   const ask = useCallback(
     async (q: string) => {
@@ -132,20 +136,21 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio }: LiveAi
   }, [question, ask]);
 
   const handleReject = useCallback(() => {
-    forceIdle();
+    sendStop();
     setHasPlayedOnStage(false);
     setLiveAi({ generatedText: "", generationStatus: "idle", error: null, ttsStatus: "idle", generatedAudio: null });
-  }, [forceIdle, setLiveAi]);
+  }, [sendStop, setLiveAi]);
 
   const handleApprove = useCallback(() => {
     enterThinking(); // no-op if already THINKING; recovers if Stop/Listen moved us elsewhere
     send({ type: "GENERATE" });
+    sendSetState("GENERATING");
     // Re-approving after a Stop/Listen override shouldn't re-bill ElevenLabs
     // for text that's already been generated.
     const { ttsStatus: currentTtsStatus, generatedAudio: currentAudio } = useCoraStore.getState().liveAi;
     if (currentTtsStatus === "success" && currentAudio) return;
     void generateAudio(generatedText);
-  }, [enterThinking, send, generateAudio, generatedText]);
+  }, [enterThinking, send, sendSetState, generateAudio, generatedText]);
 
   const handlePlayOnStage = useCallback(() => {
     if (!generatedAudio) return;
@@ -154,10 +159,10 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio }: LiveAi
   }, [generatedAudio, sendPlayGeneratedAudio]);
 
   const handleNewQuestion = useCallback(() => {
-    forceIdle();
+    sendStop();
     setHasPlayedOnStage(false);
     resetLiveAi();
-  }, [forceIdle, resetLiveAi]);
+  }, [sendStop, resetLiveAi]);
 
   return (
     <div className="flex flex-col gap-3">

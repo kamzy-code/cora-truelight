@@ -47,8 +47,16 @@ export function OperatorPanel() {
   const quickResponses = responses.filter((r) => r.isQuickResponse);
 
   useLibraryHydration();
-  const { sendPlayResponse, sendPause, sendResume, sendStop, sendListen, sendLibraryUpdated, sendPlayGeneratedAudio } =
-    useOperatorBroadcast();
+  const {
+    sendPlayResponse,
+    sendPause,
+    sendResume,
+    sendStop,
+    sendListen,
+    sendSetState,
+    sendLibraryUpdated,
+    sendPlayGeneratedAudio,
+  } = useOperatorBroadcast();
   const [confirmTarget, setConfirmTarget] = useState<CoraResponse | null>(null);
   const [conversationDialog, setConversationDialog] = useState<
     { existingConversation?: Conversation; existingPartsCount?: number } | null
@@ -233,7 +241,12 @@ export function OperatorPanel() {
         <div className="flex flex-col gap-4 overflow-y-auto">
           <section className="rounded-lg border border-white/10 bg-white/[0.03] p-4">
             <h2 className="mb-2 font-mono text-[10px] tracking-widest text-muted uppercase">Live AI</h2>
-            <LiveAiPanel displayConnected={displayConnected} sendPlayGeneratedAudio={sendPlayGeneratedAudio} />
+            <LiveAiPanel
+              displayConnected={displayConnected}
+              sendPlayGeneratedAudio={sendPlayGeneratedAudio}
+              sendSetState={sendSetState}
+              sendStop={sendStop}
+            />
           </section>
         </div>
 
