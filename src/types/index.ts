@@ -58,9 +58,15 @@ export interface Conversation {
   updatedAt: string;
 }
 
+/**
+ * TTS output for a Live AI answer. Deliberately never written to disk —
+ * `bytes` is the raw audio, kept in memory only for as long as this turn's
+ * playback needs it (see PLAY_GENERATED_AUDIO / CoraController's blob: URL
+ * handling). Only the answer's *text* is meant to persist anywhere.
+ */
 export type GeneratedAudio = {
   id: string;
-  url: string;
+  bytes: ArrayBuffer;
   duration?: number;
   text: string;
 };

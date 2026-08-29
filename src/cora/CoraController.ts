@@ -34,6 +34,21 @@ export function useCoraController() {
   // sequence can detect it's been superseded and bail out instead of barging
   // in with a stale SPEAK after a newer command already moved things on.
   const playTokenRef = useRef(0);
+  // Live-AI generated audio arrives as raw bytes (no file ever hits disk —
+  // see the no-persistence design), so playing it means building a
+  // temporary blob: URL. Tracked here so every teardown path (natural end,
+  // Stop, or a new play command superseding it) can revoke it — AudioPlayer
+  // .stop() only fires a native "pause" event (indistinguishable from a
+  // real Pause the operator might Resume from), so revocation can't be
+  // driven by listening for one event; it has to happen at every place
+  // playback is torn down or replaced.
+  const currentBlobUrlRef = useRef<string | null>(null);
+  function releaseCurrentBlobUrl(): void {
+    if (currentBlobUrlRef.current) {
+      URL.revokeObjectURL(currentBlobUrlRef.current);
+      currentBlobUrlRef.current = null;
+    }
+  }
   // Must start false on both server and client's first render — probing is
   // browser-only (would crash SSR) and must run after mount, or the server
   // HTML and the client's pre-hydration render would disagree (hydration
@@ -53,6 +68,7 @@ export function useCoraController() {
 
   useEffect(() => {
     const offEnded = audioManager.on("ended", () => {
+      releaseCurrentBlobUrl();
       setPlayback({ status: "ended" });
       send({ type: "RESOLVE" });
     });
@@ -74,6 +90,7 @@ export function useCoraController() {
       offError();
       offPlay();
       offTimeUpdate();
+      releaseCurrentBlobUrl();
       audioManager.destroy();
     };
   }, [audioManager, send, setError, setPlayback]);
@@ -100,6 +117,7 @@ export function useCoraController() {
 
   /** Loads + plays a URL and transitions straight to SPEAKING — no warm-up beat. Used for live-AI generated audio (already went through real LISTENING/THINKING/GENERATING) and `instant` responses. */
   async function playAudioNow(audioUrl: string, token: number): Promise<void> {
+    releaseCurrentBlobUrl(); // this new play may itself set a fresh one right after returning
     try {
       send({ type: "SPEAK" });
       await audioManager.load(audioUrl);
@@ -127,6 +145,7 @@ export function useCoraController() {
    */
   async function playResponse(response: CoraResponse): Promise<void> {
     if (!response.audioUrl) return;
+    releaseCurrentBlobUrl(); // this play may be superseding generated audio still in flight
     const token = ++playTokenRef.current;
 
     // Must run synchronously, before any await, to stay inside the caller's
@@ -179,6 +198,7 @@ export function useCoraController() {
 
   function stopPlayback(): void {
     playTokenRef.current++; // cancel any in-flight warm-up sequence
+    releaseCurrentBlobUrl();
     audioManager.stop();
     setPlayback({ status: "idle", currentTime: 0 });
     send({ type: "STOP" });
@@ -209,9 +229,15 @@ export function useCoraController() {
           if (response) void playResponse(response);
           break;
         }
-        case "PLAY_GENERATED_AUDIO":
-          void playAudioNow(message.audio.url, ++playTokenRef.current);
+        case "PLAY_GENERATED_AUDIO": {
+          // No file ever exists for this on disk — it arrives as raw bytes
+          // and only ever lives as a temporary blob: URL for the duration
+          // of this playback (see currentBlobUrlRef's teardown handling).
+          const objectUrl = URL.createObjectURL(new Blob([message.audio.bytes], { type: "audio/mpeg" }));
+          void playAudioNow(objectUrl, ++playTokenRef.current);
+          currentBlobUrlRef.current = objectUrl;
           break;
+        }
         case "SET_STATE":
           applyRemoteState(message.state);
           break;

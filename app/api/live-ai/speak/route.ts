@@ -1,15 +1,13 @@
 import { NextResponse } from "next/server";
-import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { elevenLabsClient, ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL_ID } from "@/src/tts/elevenLabsClient";
 import { liveAiSpeakSchema } from "@/src/lib/schemas";
 
-// Same directory convention as prerecorded responses (public/audio/**) —
-// already covered by .gitignore's /public/audio/* pattern, so generated
-// files never get committed.
-const GENERATED_AUDIO_DIR = join(process.cwd(), "public", "audio", "generated");
-
+/**
+ * Returns raw audio bytes directly — nothing is ever written to disk. The
+ * client already knows the answer's text (it sent it) and mints its own id,
+ * so there's nothing else worth putting in a JSON envelope; the response
+ * body *is* the audio.
+ */
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const parsed = liveAiSpeakSchema.safeParse(body);
@@ -25,11 +23,7 @@ export async function POST(request: Request) {
     });
     const buffer = Buffer.from(await new Response(stream).arrayBuffer());
 
-    const id = randomUUID();
-    await mkdir(GENERATED_AUDIO_DIR, { recursive: true });
-    await writeFile(join(GENERATED_AUDIO_DIR, `${id}.mp3`), buffer);
-
-    return NextResponse.json({ id, url: `/audio/generated/${id}.mp3`, text: parsed.data.text });
+    return new NextResponse(buffer, { status: 200, headers: { "Content-Type": "audio/mpeg" } });
   } catch (error) {
     console.error("POST /api/live-ai/speak: TTS generation failed:", error);
     return NextResponse.json(

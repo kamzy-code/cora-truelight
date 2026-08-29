@@ -118,11 +118,14 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio, sendSetS
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text }),
         });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error ?? `Request failed: ${res.status}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error ?? `Request failed: ${res.status}`);
+        }
+        const bytes = await res.arrayBuffer();
         patchLiveAiMessage(messageId, {
           ttsStatus: "success",
-          generatedAudio: { id: body.id, url: body.url, text: body.text } satisfies GeneratedAudio,
+          generatedAudio: { id: crypto.randomUUID(), bytes, text } satisfies GeneratedAudio,
         });
       } catch (err) {
         patchLiveAiMessage(messageId, { ttsStatus: "error" });

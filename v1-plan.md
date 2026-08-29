@@ -257,14 +257,26 @@ at a time with a verification step before moving on).
   reply without losing history; input correctly disables/re-enables around the review
   lifecycle.
 
-### Phase 3.2 — In-memory audio (no disk persistence)
-- [ ] `/api/live-ai/speak` returns raw `audio/mpeg` bytes; stop writing to
-      `public/audio/generated/`.
-- [ ] `PLAY_GENERATED_AUDIO` carries the audio `ArrayBuffer`; `/display` builds/revokes
-      a temporary object URL around it.
-- [ ] Remove the now-dead `public/audio/generated/` directory creation logic.
-- **Verify**: full typed-mode flow (ask → approve → play) works identically from the
-  UI's perspective; confirm no new files appear under `public/audio/generated/`.
+### Phase 3.2 — In-memory audio (no disk persistence) ✅ complete
+- [x] `/api/live-ai/speak` returns raw `audio/mpeg` bytes directly — the response body
+      *is* the audio; no `{id, url, text}` envelope, no file ever written. The client
+      already has the text (it sent it) and mints its own `id` client-side.
+- [x] `GeneratedAudio` drops `url` for `bytes: ArrayBuffer`.
+- [x] `PLAY_GENERATED_AUDIO` now carries those bytes; `CoraController` builds a
+      temporary `blob:` URL and plays it exactly like any other source.
+- [x] Blob URL lifecycle handled correctly at every teardown path, not just "ended" —
+      `AudioPlayer.stop()` only fires a native `pause` event (indistinguishable from a
+      resumable Pause), so revocation is driven by a tracked `currentBlobUrlRef`
+      released on natural end, on `stopPlayback()` (the kill-switch), on a new
+      `playResponse`/`playAudioNow` call superseding it, and on unmount — not by
+      listening for a "stop" event that doesn't exist.
+- [x] Removed the now-dead `public/audio/generated/` directory (including leftover
+      files from earlier manual testing).
+- **Verified** in the browser with a real display tab: Approve → GENERATING → Play on
+  Stage → SPEAKING → ends → ONLINE all still work with zero bytes ever touching disk;
+  Replay re-uses the in-memory bytes without re-calling ElevenLabs; the kill-switch
+  (Stop) mid-speech correctly halts audio and releases the blob URL; no console errors,
+  no orphaned files.
 
 ### Phase 3.3 — Chat history survives refresh
 - [ ] New `GET /api/live-ai/history` using `liveAiMemory.recall(...)`.
