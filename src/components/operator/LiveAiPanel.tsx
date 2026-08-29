@@ -59,6 +59,36 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio, sendSetS
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, generationStatus]);
 
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/live-ai/history");
+        if (!res.ok) return;
+        const body = await res.json();
+        if (cancelled || !Array.isArray(body.messages)) return;
+        if (useCoraStore.getState().liveAi.messages.length > 0) return; // a real turn already started — never clobber it
+        for (const m of body.messages as { role: "user" | "assistant"; text: string; createdAt: string }[]) {
+          appendLiveAiMessage({
+            id: crypto.randomUUID(),
+            role: m.role,
+            text: m.text,
+            createdAt: m.createdAt,
+            ...(m.role === "assistant"
+              ? { reviewStatus: "approved" as const, ttsStatus: "idle" as const, generatedAudio: null, hasPlayedOnStage: true }
+              : {}),
+          });
+        }
+      } catch {
+        // Best-effort — the chat just starts empty if history can't be loaded.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [appendLiveAiMessage]);
+
   const enterThinking = useCallback(() => {
     if (useCoraStore.getState().coraState !== "THINKING") {
       sendStop(); // real stop first — silences any unrelated audio still playing on stage

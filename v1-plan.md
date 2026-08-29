@@ -278,11 +278,24 @@ at a time with a verification step before moving on).
   (Stop) mid-speech correctly halts audio and releases the blob URL; no console errors,
   no orphaned files.
 
-### Phase 3.3 — Chat history survives refresh
-- [ ] New `GET /api/live-ai/history` using `liveAiMemory.recall(...)`.
-- [ ] On `LiveAiPanel` mount, fetch and seed `messages[]` from it.
-- **Verify**: ask + approve a question, refresh the page, confirm it's still there
-  (including any rejected/regenerated drafts, per decision #10).
+### Phase 3.3 — Chat history survives refresh ✅ complete
+- [x] New `GET /api/live-ai/history` using `liveAiMemory.recall({ threadId, resourceId })`
+      — reads `message.content.content` (Mastra's already-flattened plain text),
+      falling back to joining `text` parts if that's ever empty; filters to
+      user/assistant roles only.
+- [x] On `LiveAiPanel` mount, fetch and seed `messages[]` from it — guarded so it never
+      clobbers a turn already in progress (checks the store's live message count right
+      before appending, not just at effect-start).
+- [x] Loaded assistant messages are marked settled (`approved` + `hasPlayedOnStage:
+      true`) regardless of position, since there's no way to know post-refresh whether
+      an old answer was actually approved in its original session — only genuinely new
+      turns in this session are ever actionable.
+- **Verified** in the browser: refreshing `/operator` rebuilt the full multi-turn chat
+  log from `mastra.db`, including both drafts of an earlier Regenerate as separate
+  turns (exactly per decision #10 — Mastra's memory has no "rejected" concept, so both
+  just appear as history); a brand-new question sent after the reload correctly
+  appends with live Approve/Regenerate/Reject, distinct from the read-only loaded
+  turns above it.
 
 ### Phase 3.4 — Mode toggle + mic button (capture only, no AI wiring yet)
 - [ ] "Type a Question" / "Conversational" toggle in the panel header.
