@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useCoraStore } from "@/src/store/coraStore";
-import type { CoraState, GeneratedAudio } from "@/src/types";
+import type { CoraState, GeneratedAudio, LiveAiMessage } from "@/src/types";
 
 interface LiveAiPanelProps {
   displayConnected: boolean;
@@ -12,13 +12,25 @@ interface LiveAiPanelProps {
   sendStop: () => void;
 }
 
+function SendIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="22" y1="2" x2="11" y2="13" />
+      <polygon points="22 2 15 22 11 13 2 9 22 2" />
+    </svg>
+  );
+}
+
 /**
- * Operator-typed Q&A against the CORA live agent (design.md Live AI panel).
- * Ask/Regenerate hit /api/live-ai/ask, which runs the same persistent
- * event-long thread every time; Approve triggers /api/live-ai/speak
- * (ElevenLabs) and, once audio is ready, a separate "Play on Stage" gesture
- * actually broadcasts it to the display — approving text and committing to
- * speak it out loud are kept as two distinct, deliberate steps.
+ * Operator-facing chat log for the CORA live agent (design.md Live AI panel).
+ * A real running conversation, not a single in-flight card — every turn
+ * (typed question + CORA's reply) stays in view. Only the most recent CORA
+ * reply is ever actionable; everything before it is read-only history.
+ *
+ * Approve triggers /api/live-ai/speak (ElevenLabs) and, once audio is ready,
+ * a separate "Play on Stage" gesture actually broadcasts it to the display —
+ * approving text and committing to speak it out loud are kept as two
+ * distinct, deliberate steps.
  *
  * Every review-state change is broadcast to /display via sendSetState (in
  * addition to updating locally) so the audience-facing screen shows CORA
@@ -27,28 +39,25 @@ interface LiveAiPanelProps {
  * after the LLM request itself resolves — Approve moves to GENERATING while
  * TTS audio is prepared, and the existing Stop/Listen operator controls
  * double as an "abandon this review" escape hatch back to IDLE/LISTENING
- * (those already broadcast today), which the UI below reacts to
- * automatically since "approved" is derived from coraState rather than
- * tracked separately. "Play on Stage" is a separate, distinct broadcast —
- * display's own playAudioNow takes it from there into SPEAKING, echoed back
- * like any other playback.
+ * (those already broadcast today). "Play on Stage" is a separate, distinct
+ * broadcast — display's own playAudioNow takes it from there into SPEAKING,
+ * echoed back like any other playback.
  */
 export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio, sendSetState, sendStop }: LiveAiPanelProps) {
-  const question = useCoraStore((s) => s.liveAi.question);
-  const generatedText = useCoraStore((s) => s.liveAi.generatedText);
+  const messages = useCoraStore((s) => s.liveAi.messages);
+  const draftQuestion = useCoraStore((s) => s.liveAi.draftQuestion);
   const generationStatus = useCoraStore((s) => s.liveAi.generationStatus);
-  const ttsStatus = useCoraStore((s) => s.liveAi.ttsStatus);
-  const generatedAudio = useCoraStore((s) => s.liveAi.generatedAudio);
   const error = useCoraStore((s) => s.liveAi.error);
   const setLiveAi = useCoraStore((s) => s.setLiveAi);
-  const resetLiveAi = useCoraStore((s) => s.resetLiveAi);
+  const appendLiveAiMessage = useCoraStore((s) => s.appendLiveAiMessage);
+  const patchLiveAiMessage = useCoraStore((s) => s.patchLiveAiMessage);
   const coraState = useCoraStore((s) => s.coraState);
   const send = useCoraStore((s) => s.send);
-  // Once this answer has actually been sent to the stage, the review step is
-  // done — coraState alone can't tell "never played" apart from "played and
-  // now back to IDLE" (both look the same once playback ends), so this is
-  // tracked separately and cleared whenever a fresh answer starts.
-  const [hasPlayedOnStage, setHasPlayedOnStage] = useState(false);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages, generationStatus]);
 
   const enterThinking = useCallback(() => {
     if (useCoraStore.getState().coraState !== "THINKING") {
@@ -59,27 +68,36 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio, sendSetS
   }, [sendStop, send, sendSetState]);
 
   const ask = useCallback(
-    async (q: string) => {
-      enterThinking();
-      setHasPlayedOnStage(false);
-      setLiveAi({
-        generationStatus: "pending",
-        error: null,
-        generatedText: "",
-        ttsStatus: "idle",
-        generatedAudio: null,
+    async (questionText: string) => {
+      appendLiveAiMessage({
+        id: crypto.randomUUID(),
+        role: "user",
+        text: questionText,
+        createdAt: new Date().toISOString(),
       });
+      enterThinking();
+      setLiveAi({ generationStatus: "pending", error: null, draftQuestion: "" });
       try {
         const res = await fetch("/api/live-ai/ask", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question: q }),
+          body: JSON.stringify({ question: questionText }),
         });
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error ?? `Request failed: ${res.status}`);
         // CORA stays THINKING here even though the request resolved — it
         // only advances once the operator approves the answer below.
-        setLiveAi({ generatedText: body.answer, generationStatus: "success" });
+        appendLiveAiMessage({
+          id: crypto.randomUUID(),
+          role: "assistant",
+          text: body.answer,
+          createdAt: new Date().toISOString(),
+          reviewStatus: "pending",
+          ttsStatus: "idle",
+          generatedAudio: null,
+          hasPlayedOnStage: false,
+        });
+        setLiveAi({ generationStatus: "success" });
       } catch (err) {
         setLiveAi({
           generationStatus: "error",
@@ -87,12 +105,13 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio, sendSetS
         });
       }
     },
-    [enterThinking, setLiveAi]
+    [appendLiveAiMessage, enterThinking, setLiveAi]
   );
 
   const generateAudio = useCallback(
-    async (text: string) => {
-      setLiveAi({ ttsStatus: "pending", error: null });
+    async (messageId: string, text: string) => {
+      patchLiveAiMessage(messageId, { ttsStatus: "pending" });
+      setLiveAi({ error: null });
       try {
         const res = await fetch("/api/live-ai/speak", {
           method: "POST",
@@ -101,196 +120,216 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio, sendSetS
         });
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error ?? `Request failed: ${res.status}`);
-        setLiveAi({
+        patchLiveAiMessage(messageId, {
           ttsStatus: "success",
           generatedAudio: { id: body.id, url: body.url, text: body.text } satisfies GeneratedAudio,
         });
       } catch (err) {
-        setLiveAi({
-          ttsStatus: "error",
-          error: err instanceof Error ? err.message : "Failed to generate audio.",
-        });
+        patchLiveAiMessage(messageId, { ttsStatus: "error" });
+        setLiveAi({ error: err instanceof Error ? err.message : "Failed to generate audio." });
       }
     },
-    [setLiveAi]
+    [patchLiveAiMessage, setLiveAi]
   );
 
-  const isPending = generationStatus === "pending";
-  const hasAnswer = generationStatus === "success" && generatedText.length > 0;
-  // Approval is a state-machine transition, not separately tracked — pressing
-  // the operator's existing Stop/Listen controls while reviewing falls back
-  // out of "approved" automatically, since those force coraState elsewhere.
-  const isApproved = coraState === "GENERATING" || coraState === "SPEAKING";
+  const lastMessage: LiveAiMessage | null = messages[messages.length - 1] ?? null;
+  const lastIsPendingAssistant = lastMessage?.role === "assistant" && lastMessage.reviewStatus === "pending";
+  const lastIsApprovedUnplayed =
+    lastMessage?.role === "assistant" && lastMessage.reviewStatus === "approved" && !lastMessage.hasPlayedOnStage;
+  const isAsking = generationStatus === "pending";
+  const isBusy = isAsking || lastIsPendingAssistant || lastIsApprovedUnplayed;
+
   const isSpeaking = coraState === "SPEAKING";
 
-  const handleAsk = useCallback(() => {
-    const q = question.trim();
-    if (!q || isPending) return;
+  const handleSend = useCallback(() => {
+    const q = draftQuestion.trim();
+    if (!q || isBusy) return;
     void ask(q);
-  }, [question, isPending, ask]);
+  }, [draftQuestion, isBusy, ask]);
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handleSend();
+      }
+    },
+    [handleSend]
+  );
 
   const handleRegenerate = useCallback(() => {
-    const q = question.trim();
-    if (!q) return;
-    void ask(q);
-  }, [question, ask]);
+    if (!lastMessage || lastMessage.role !== "assistant") return;
+    const priorUser = messages[messages.length - 2];
+    if (!priorUser || priorUser.role !== "user") return;
+    patchLiveAiMessage(lastMessage.id, { reviewStatus: "rejected" });
+    void ask(priorUser.text);
+  }, [lastMessage, messages, patchLiveAiMessage, ask]);
 
   const handleReject = useCallback(() => {
+    if (!lastMessage) return;
     sendStop();
-    setHasPlayedOnStage(false);
-    setLiveAi({ generatedText: "", generationStatus: "idle", error: null, ttsStatus: "idle", generatedAudio: null });
-  }, [sendStop, setLiveAi]);
+    patchLiveAiMessage(lastMessage.id, { reviewStatus: "rejected" });
+  }, [lastMessage, sendStop, patchLiveAiMessage]);
 
   const handleApprove = useCallback(() => {
+    if (!lastMessage) return;
     enterThinking(); // no-op if already THINKING; recovers if Stop/Listen moved us elsewhere
     send({ type: "GENERATE" });
     sendSetState("GENERATING");
+    patchLiveAiMessage(lastMessage.id, { reviewStatus: "approved" });
     // Re-approving after a Stop/Listen override shouldn't re-bill ElevenLabs
     // for text that's already been generated.
-    const { ttsStatus: currentTtsStatus, generatedAudio: currentAudio } = useCoraStore.getState().liveAi;
-    if (currentTtsStatus === "success" && currentAudio) return;
-    void generateAudio(generatedText);
-  }, [enterThinking, send, sendSetState, generateAudio, generatedText]);
+    if (lastMessage.ttsStatus === "success" && lastMessage.generatedAudio) return;
+    void generateAudio(lastMessage.id, lastMessage.text);
+  }, [lastMessage, enterThinking, send, sendSetState, patchLiveAiMessage, generateAudio]);
 
   const handlePlayOnStage = useCallback(() => {
-    if (!generatedAudio) return;
-    sendPlayGeneratedAudio(generatedAudio);
-    setHasPlayedOnStage(true);
-  }, [generatedAudio, sendPlayGeneratedAudio]);
-
-  const handleNewQuestion = useCallback(() => {
-    sendStop();
-    setHasPlayedOnStage(false);
-    resetLiveAi();
-  }, [sendStop, resetLiveAi]);
+    if (!lastMessage?.generatedAudio) return;
+    sendPlayGeneratedAudio(lastMessage.generatedAudio);
+    patchLiveAiMessage(lastMessage.id, { hasPlayedOnStage: true });
+  }, [lastMessage, sendPlayGeneratedAudio, patchLiveAiMessage]);
 
   return (
-    <div className="flex flex-col gap-3">
-      <textarea
-        value={question}
-        onChange={(e) => setLiveAi({ question: e.target.value })}
-        placeholder="Type the audience's question…"
-        disabled={isPending || isApproved || hasPlayedOnStage}
-        rows={3}
-        className="w-full resize-none rounded border border-white/10 bg-white/[0.02] p-2 text-sm placeholder:text-muted focus:border-primary/60 focus:outline-none disabled:opacity-50"
-      />
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
+        {messages.length === 0 && !isAsking && (
+          <p className="text-xs text-muted">Ask CORA a question to get started.</p>
+        )}
 
-      {!hasAnswer && (
-        <button
-          type="button"
-          onClick={handleAsk}
-          disabled={!question.trim() || isPending}
-          className="rounded border border-white/10 py-2 text-sm font-medium hover:border-primary/60 disabled:cursor-not-allowed disabled:opacity-30"
-        >
-          {isPending ? "Thinking…" : "Ask CORA"}
-        </button>
-      )}
+        {messages.map((message) => {
+          const isLast = message.id === lastMessage?.id;
+          const isUser = message.role === "user";
+
+          return (
+            <div key={message.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+              <div
+                className="max-w-[88%] rounded-lg px-3 py-2 text-sm"
+                style={
+                  isUser
+                    ? { background: "rgba(var(--color-primary-rgb), 0.16)" }
+                    : { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }
+                }
+              >
+                <p className="whitespace-pre-wrap">{message.text}</p>
+
+                {!isUser && message.reviewStatus === "rejected" && (
+                  <p className="mt-1 font-mono text-[9px] uppercase tracking-wide text-muted">✗ Rejected</p>
+                )}
+
+                {!isUser && isLast && lastIsPendingAssistant && (
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={handleApprove}
+                      className="flex-1 rounded border border-white/10 py-1.5 text-[10px] font-medium uppercase tracking-wide hover:border-primary/60"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRegenerate}
+                      disabled={isAsking}
+                      className="flex-1 rounded border border-white/10 py-1.5 text-[10px] font-medium uppercase tracking-wide hover:border-white/30 disabled:opacity-30"
+                    >
+                      Regenerate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleReject}
+                      className="flex-1 rounded border border-white/10 py-1.5 text-[10px] font-medium uppercase tracking-wide hover:border-error/60"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+
+                {!isUser && isLast && message.reviewStatus === "approved" && (
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    <p
+                      className="font-mono text-[9px] uppercase tracking-wide"
+                      style={{ color: "var(--color-primary)" }}
+                    >
+                      {isSpeaking
+                        ? "♪ Speaking on stage…"
+                        : message.hasPlayedOnStage
+                          ? "✓ Played on stage"
+                          : message.ttsStatus === "success"
+                            ? "✓ Audio ready"
+                            : message.ttsStatus === "error"
+                              ? "✗ Audio generation failed"
+                              : "Generating audio…"}
+                    </p>
+                    {message.ttsStatus === "success" && !isSpeaking && (
+                      <button
+                        type="button"
+                        onClick={handlePlayOnStage}
+                        disabled={!displayConnected}
+                        title={displayConnected ? undefined : "Display not connected"}
+                        className="rounded border border-primary/40 py-1.5 text-[10px] font-medium text-primary hover:border-primary/70 disabled:cursor-not-allowed disabled:opacity-30"
+                      >
+                        {message.hasPlayedOnStage ? "Replay" : "Play on Stage"}
+                      </button>
+                    )}
+                    {message.ttsStatus === "error" && (
+                      <button
+                        type="button"
+                        onClick={() => void generateAudio(message.id, message.text)}
+                        className="rounded border border-white/10 py-1.5 text-[10px] font-medium hover:border-primary/60"
+                      >
+                        Retry Audio Generation
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {!isUser && !isLast && message.reviewStatus === "approved" && (
+                  <p className="mt-1 font-mono text-[9px] uppercase tracking-wide" style={{ color: "var(--color-primary)" }}>
+                    {message.hasPlayedOnStage ? "✓ Played on stage" : "✓ Approved"}
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        })}
+
+        {isAsking && (
+          <div className="flex justify-start">
+            <div
+              className="rounded-lg px-3 py-2 text-sm text-muted"
+              style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
+            >
+              Thinking…
+            </div>
+          </div>
+        )}
+      </div>
 
       {error && (
-        <p className="text-xs" style={{ color: "var(--color-error)" }}>
+        <p className="shrink-0 text-xs" style={{ color: "var(--color-error)" }}>
           {error}
         </p>
       )}
 
-      {hasAnswer && (
-        <div className="flex flex-col gap-2 rounded border border-white/10 bg-white/[0.02] p-3">
-          <p className="text-sm">{generatedText}</p>
-
-          {hasPlayedOnStage ? (
-            <>
-              <p
-                className="font-mono text-[10px] tracking-widest uppercase"
-                style={{ color: "var(--color-primary)" }}
-              >
-                {isSpeaking ? "♪ Speaking on stage…" : "✓ Played on stage"}
-              </p>
-              {!isSpeaking && (
-                <button
-                  type="button"
-                  onClick={handlePlayOnStage}
-                  disabled={!displayConnected}
-                  title={displayConnected ? "Play it again" : "Display not connected"}
-                  className="rounded border border-white/10 py-2 text-sm font-medium hover:border-primary/60 disabled:cursor-not-allowed disabled:opacity-30"
-                >
-                  Replay
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleNewQuestion}
-                className="rounded border border-white/10 py-2 text-sm font-medium hover:border-primary/60"
-              >
-                Ask Another Question
-              </button>
-            </>
-          ) : isApproved ? (
-            <>
-              <p
-                className="font-mono text-[10px] tracking-widest uppercase"
-                style={{ color: "var(--color-primary)" }}
-              >
-                {ttsStatus === "success"
-                  ? "✓ Audio ready"
-                  : ttsStatus === "error"
-                    ? "✗ Audio generation failed"
-                    : "Generating audio…"}
-              </p>
-              {ttsStatus === "success" && (
-                <button
-                  type="button"
-                  onClick={handlePlayOnStage}
-                  disabled={!displayConnected}
-                  title={displayConnected ? undefined : "Display not connected"}
-                  className="rounded border border-primary/40 py-2 text-sm font-medium text-primary hover:border-primary/70 disabled:cursor-not-allowed disabled:opacity-30"
-                >
-                  Play on Stage
-                </button>
-              )}
-              {ttsStatus === "error" && (
-                <button
-                  type="button"
-                  onClick={() => void generateAudio(generatedText)}
-                  className="rounded border border-white/10 py-2 text-sm font-medium hover:border-primary/60"
-                >
-                  Retry Audio Generation
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleNewQuestion}
-                className="rounded border border-white/10 py-2 text-sm font-medium hover:border-primary/60"
-              >
-                Ask Another Question
-              </button>
-            </>
-          ) : (
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={handleApprove}
-                className="flex-1 rounded border border-white/10 py-2 text-xs font-medium uppercase tracking-wide hover:border-primary/60"
-              >
-                Approve
-              </button>
-              <button
-                type="button"
-                onClick={handleRegenerate}
-                disabled={isPending}
-                className="flex-1 rounded border border-white/10 py-2 text-xs font-medium uppercase tracking-wide hover:border-white/30 disabled:opacity-30"
-              >
-                Regenerate
-              </button>
-              <button
-                type="button"
-                onClick={handleReject}
-                className="flex-1 rounded border border-white/10 py-2 text-xs font-medium uppercase tracking-wide hover:border-error/60"
-              >
-                Reject
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      <div className="flex shrink-0 gap-2">
+        <textarea
+          value={draftQuestion}
+          onChange={(e) => setLiveAi({ draftQuestion: e.target.value })}
+          onKeyDown={handleKeyDown}
+          placeholder="Type the audience's question…"
+          disabled={isBusy}
+          rows={1}
+          className="w-full resize-none rounded border border-white/10 bg-white/[0.02] p-2 text-sm placeholder:text-muted focus:border-primary/60 focus:outline-none disabled:opacity-50"
+        />
+        <button
+          type="button"
+          onClick={handleSend}
+          disabled={!draftQuestion.trim() || isBusy}
+          title="Send"
+          className="flex shrink-0 items-center justify-center rounded border border-white/10 px-3 hover:border-primary/60 disabled:cursor-not-allowed disabled:opacity-30"
+        >
+          <SendIcon />
+        </button>
+      </div>
     </div>
   );
 }

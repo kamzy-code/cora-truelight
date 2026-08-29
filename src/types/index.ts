@@ -75,12 +75,36 @@ export interface PlaybackState {
 
 export type AsyncStatus = "idle" | "pending" | "success" | "error";
 
+export type LiveAiRole = "user" | "assistant";
+
+/** Only meaningful for assistant messages — a user's own message is never "reviewed". */
+export type LiveAiReviewStatus = "pending" | "approved" | "rejected";
+
+/**
+ * One turn in the Live AI chat log. Assistant messages carry their own
+ * review/TTS lifecycle so multiple turns can coexist in history — only the
+ * most recent assistant message is ever actionable (Approve/Regenerate/
+ * Reject/Play), everything before it is read-only record. `generatedAudio`
+ * is transient: per the no-disk-persistence design, it's only ever kept in
+ * memory for as long as the current turn needs it, never written anywhere.
+ */
+export interface LiveAiMessage {
+  id: string;
+  role: LiveAiRole;
+  text: string;
+  createdAt: string;
+  reviewStatus?: LiveAiReviewStatus;
+  ttsStatus?: AsyncStatus;
+  generatedAudio?: GeneratedAudio | null;
+  hasPlayedOnStage?: boolean;
+}
+
 export interface LiveAiState {
-  question: string;
-  generatedText: string;
+  messages: LiveAiMessage[];
+  /** Current text in the chat input box — kept in the store so it survives whatever re-renders happen mid-typing. */
+  draftQuestion: string;
+  /** Tracks the in-flight ask() call (before the assistant message even exists yet). */
   generationStatus: AsyncStatus;
-  ttsStatus: AsyncStatus;
-  generatedAudio: GeneratedAudio | null;
   error: string | null;
 }
 

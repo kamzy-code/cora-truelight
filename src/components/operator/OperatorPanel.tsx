@@ -238,9 +238,9 @@ export function OperatorPanel() {
       )}
 
       <div className="grid flex-1 grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-[300px_1fr_320px]">
-        <div className="flex flex-col gap-4 overflow-y-auto">
-          <section className="rounded-lg border border-white/10 bg-white/[0.03] p-4">
-            <h2 className="mb-2 font-mono text-[10px] tracking-widest text-muted uppercase">Live AI</h2>
+        <div className="flex min-h-0 flex-col gap-4">
+          <section className="flex min-h-0 flex-1 flex-col rounded-lg border border-white/10 bg-white/[0.03] p-4">
+            <h2 className="mb-2 shrink-0 font-mono text-[10px] tracking-widest text-muted uppercase">Live AI</h2>
             <LiveAiPanel
               displayConnected={displayConnected}
               sendPlayGeneratedAudio={sendPlayGeneratedAudio}

@@ -8,6 +8,7 @@ import type {
   Conversation,
   PlaybackState,
   LiveAiState,
+  LiveAiMessage,
   OperatorState,
   CoraError,
 } from "@/src/types";
@@ -44,8 +45,10 @@ interface CoraStore {
   setAudioLevel: (level: number) => void;
   setError: (error: CoraError) => void;
   dismissError: () => void;
-  setLiveAi: (liveAi: Partial<LiveAiState>) => void;
-  resetLiveAi: () => void;
+  setLiveAi: (liveAi: Partial<Pick<LiveAiState, "draftQuestion" | "generationStatus" | "error">>) => void;
+  appendLiveAiMessage: (message: LiveAiMessage) => void;
+  /** Optimistic per-message patch (review/TTS status, generatedAudio, hasPlayedOnStage) — mirrors patchLibraryResponse's pattern below. */
+  patchLiveAiMessage: (id: string, patch: Partial<LiveAiMessage>) => void;
   setOperator: (operator: Partial<OperatorState>) => void;
   setLibrary: (responses: CoraResponse[], conversations: Conversation[]) => void;
   setLibraryStatus: (status: LibraryStatus) => void;
@@ -61,11 +64,9 @@ const initialPlayback: PlaybackState = {
 };
 
 const initialLiveAi: LiveAiState = {
-  question: "",
-  generatedText: "",
+  messages: [],
+  draftQuestion: "",
   generationStatus: "idle",
-  ttsStatus: "idle",
-  generatedAudio: null,
   error: null,
 };
 
@@ -107,7 +108,15 @@ export const useCoraStore = create<CoraStore>((set, get) => ({
   setError: (error) => set({ error, coraState: "ERROR" }),
   dismissError: () => set({ error: null }),
   setLiveAi: (liveAi) => set((s) => ({ liveAi: { ...s.liveAi, ...liveAi } })),
-  resetLiveAi: () => set({ liveAi: initialLiveAi }),
+  appendLiveAiMessage: (message) =>
+    set((s) => ({ liveAi: { ...s.liveAi, messages: [...s.liveAi.messages, message] } })),
+  patchLiveAiMessage: (id, patch) =>
+    set((s) => ({
+      liveAi: {
+        ...s.liveAi,
+        messages: s.liveAi.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+      },
+    })),
   setOperator: (operator) => set((s) => ({ operator: { ...s.operator, ...operator } })),
   setLibrary: (responses, conversations) => set({ library: { responses, conversations, status: "ready" } }),
   setLibraryStatus: (status) => set((s) => ({ library: { ...s.library, status } })),

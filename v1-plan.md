@@ -1,0 +1,329 @@
+# CORA v1 — Master Build Plan
+
+**Status as of this document:** Phases 1 & 2 complete and demoed live. Phase 3 (this
+document's main focus) is planned, not yet started.
+
+This is the living plan for CORA's full v1 arc — from the offline-first prerecorded
+runtime through to a speech-to-speech conversational agent. [`plan.md`](plan.md) is the
+original MVP spec (Phase 1) and [`design.md`](design.md) is the visual design system;
+both are still accurate for what they cover and are referenced rather than repeated here.
+This document exists because the project has grown past a single MVP spec into multiple
+phases, several of which (RAG, a vector database, a Mastra agent) were explicitly listed
+as "do not build yet" in `plan.md` §40 and were deliberately built anyway once the Live AI
+phase started — that departure is intentional and is called out below, not hidden.
+
+---
+
+## 1. Where we are
+
+### Phase 1 — Prerecorded MVP ✅ complete
+Full spec: [`plan.md`](plan.md) §1–39, §44. Visual system: [`design.md`](design.md).
+
+- `/operator` (control panel) and `/display` (cinematic audience-facing view), synced
+  live over `BroadcastChannel` — no server, no WebSocket.
+- CORA state machine (`IDLE / LISTENING / THINKING / GENERATING / SPEAKING / ERROR`),
+  driven by real audio playback events, not fake timers.
+- Local audio playback + Web Audio analysis driving a reactive waveform.
+- A MongoDB-backed response/conversation library (a deliberate upgrade from `plan.md`'s
+  static-JSON spec) with a local-file-snapshot fallback so the display stays read-only
+  playable if Mongo goes down mid-event.
+- Runs with **zero internet/AI dependency** — this remains the permanent backup path.
+
+### Phase 2 — Live AI: typed Q&A + TTS ✅ complete
+- **Agent**: `src/mastra/agent.ts` — a Mastra `Agent` (`coraLiveAgent`) on OpenRouter
+  (model swappable via `LIVE_AI_MODEL` env var), one persistent thread
+  (`LIVE_AI_THREAD = "live-event"`) for the whole show.
+- **RAG**: `src/mastra/ingest.ts` chunks/embeds documents from `data/` (fastembed, local,
+  zero-cost) into a LibSQL vector index (`mastra-vectors.db`); `search_knowledge_base`
+  (`@mastra/rag`'s `createVectorQueryTool`) lets the agent decide per-question whether to
+  retrieve event-specific context or answer from general knowledge.
+- **Memory**: `src/mastra/memory.ts` — a Mastra `Memory` + `LibSQLStore` (`mastra.db`)
+  persists the full conversation for `LIVE_AI_THREAD`, independent of the vector store.
+- **Frontend**: `LiveAiPanel.tsx` — operator types a question, reviews the LLM's draft,
+  Approve/Regenerate/Reject, then Approve triggers ElevenLabs TTS
+  (`/api/live-ai/speak`, custom cloned voice) and a distinct "Play on Stage" step
+  broadcasts it to `/display`.
+- **State machine integration**: THINKING/GENERATING now broadcast live to `/display`
+  (not just the operator's own preview), and the existing Stop button doubles as the
+  kill-switch — it already halts real audio and resets state in one action.
+
+This is the point Phase 3 builds on. **Nothing in `src/mastra/**` needs to change** for
+Phase 3 — same agent, same RAG tool, same persistent thread.
+
+---
+
+## 2. What "v1" means now
+
+The original MVP framing (`plan.md` §39, §5.4 "Human approval for live AI") assumed Live
+AI would always be a typed, operator-gated, occasional escape hatch. That's now `v1`'s
+**fallback mode**, not its main mode. The new main mode:
+
+> CORA is a speech-to-speech conversational agent — someone speaks a question into a
+> stage mic, CORA hears it, thinks, and speaks the answer back in her own cloned voice,
+> with no human approving each answer before it's heard, only an operator who can kill
+> her mid-sentence if something goes wrong.
+
+This does **not** touch the Phase 1 offline-first guarantee. Live AI (typed or spoken)
+has always been online-only (`plan.md` §3.1 draws that line at the prerecorded path, not
+at Live AI); Phase 3 just makes the online branch richer. If the network or any of the
+three AI vendors (OpenRouter, ElevenLabs TTS, ElevenLabs STT) is down, the operator drops
+back to the fully-local prerecorded library — that path is completely unaffected by
+anything in this document.
+
+---
+
+## 3. Locked decisions (from brainstorming — treat as settled unless revisited)
+
+| # | Decision | Chosen | Why |
+|---|---|---|---|
+| 1 | Who talks to CORA | Audience member on a stage mic, routed through the event mixer → a sound card → the operator's MacBook as its system audio input | Lets *any* mic at the event reach CORA without per-device app changes; capture is just "the selected system input device" |
+| 2 | Moderation model | Operator kill-switch, **no** per-answer approval, in conversational mode | Approval gates aren't compatible with "conversation"; the existing Stop button already provides the safety net |
+| 3 | Pipeline architecture | Cascaded (STT → agent → TTS), not a native realtime audio-to-audio model | Keeps the custom ElevenLabs voice natively; a realtime model would need a second voice-conversion hop to get the same result |
+| 4 | Input capture | Push-to-talk, **click-to-toggle** (not press-and-hold) | Press-and-hold is bad UX on a mouse/trackpad; click to start listening, click again to stop and send |
+| 5 | Barge-in / interruption | Not allowed — CORA must finish speaking before the mic can reopen | Simple, safe, avoids overlapping audio; can revisit later |
+| 6 | STT provider | ElevenLabs Scribe | Same vendor as TTS — reuses the existing API key/SDK, one less account to manage |
+| 7 | Coexistence with typed mode | One shared chat thread; a mode toggle changes only whether new turns need approval | Matches the fact the backend agent already has one continuous thread regardless of mode |
+| 8 | Audio persistence | **None.** Audio is generated, streamed in-memory, played, and discarded. Only the response *text* is kept | Removes a growing pile of throwaway `.mp3` files; text is all that's meaningfully reusable |
+| 9 | Chat history on refresh | Rebuilt by reading straight from Mastra's `liveAiMemory` (already persisted server-side) — no new persistence layer | The data already exists in `mastra.db`; a second store would just be another thing to keep in sync |
+| 10 | Rejected/regenerated drafts in history | Left in, as Mastra's memory naturally has them | Simplest; Mastra can't tell "rejected" from "kept" without new bookkeeping, and this is a rare edge case |
+
+---
+
+## 4. Architecture
+
+### 4.1 Typed mode (human-in-loop) — after the chat rework
+
+```
+operator types + sends
+        │
+        ▼
+  new user message appended to chat log (client state)
+        │
+        ▼
+  POST /api/live-ai/ask  →  coraLiveAgent.generate() (same thread/RAG as today)
+        │
+        ▼
+  new CORA message appended, reviewStatus = "pending"
+        │
+   ┌────┴─────────────────┐
+   │ Approve               │ Reject / Regenerate
+   ▼                       ▼
+POST /api/live-ai/speak   discard / re-ask
+(ElevenLabs TTS, in-memory bytes — nothing written to disk)
+   │
+   ▼
+"Play on Stage" (operator-gated, same as today)
+   │
+   ▼
+PLAY_GENERATED_AUDIO broadcast — now carries the audio bytes themselves,
+not a URL (see §4.3) → /display plays it → SPEAKING → ends → IDLE
+```
+
+### 4.2 Conversational mode (autonomous, kill-switch only)
+
+```
+operator clicks mic (toggle ON) — Listening
+        │
+   [audience member speaks into the mixer-fed mic input]
+        │
+operator clicks mic again (toggle OFF) — recording stops
+        │
+        ▼
+  MediaRecorder blob → POST /api/live-ai/transcribe (ElevenLabs Scribe)
+        │
+        ▼
+  transcribed text appended as a new user message (same chat thread as typed mode)
+        │
+        ▼
+  POST /api/live-ai/ask  →  coraLiveAgent.generate()          ┐
+        │                                                      │  all automatic,
+        ▼                                                      │  no approval step
+  POST /api/live-ai/speak (ElevenLabs TTS, in-memory)          │
+        │                                                      │
+        ▼                                                      │
+  auto PLAY_GENERATED_AUDIO broadcast → /display → SPEAKING ───┘
+        │
+        ▼
+  ends → IDLE → mic re-enabled for the next turn
+
+At any point: operator clicks the mic button (now showing a kill-switch icon)
+  → real STOP broadcast → display audio halted + state reset → ready to listen again
+```
+
+The mic button is a single control that changes meaning with state:
+`IDLE` → mic icon, click starts listening. Any active state
+(`LISTENING/THINKING/GENERATING/SPEAKING`) → kill-switch icon, click aborts everything
+and returns to `IDLE`. This reuses the existing `forceIdle`/`sendStop` machinery — no new
+state-machine transitions needed beyond what Phase 2 already added for THINKING/GENERATING.
+
+### 4.3 In-memory audio transport (no disk persistence)
+
+Today, `/api/live-ai/speak` writes an `.mp3` to `public/audio/generated/` and returns a
+URL both tabs can independently fetch. That's being removed:
+
+- `/api/live-ai/speak` returns the **raw audio bytes** directly
+  (`Content-Type: audio/mpeg`), nothing written to disk.
+- `GeneratedAudio` drops `url` in favor of carrying the bytes (`ArrayBuffer`) themselves.
+- `PLAY_GENERATED_AUDIO` (`src/cora/broadcastChannel.ts`) posts that `ArrayBuffer`
+  directly — `BroadcastChannel`'s structured-clone transfer handles this fine for a
+  single spoken clip (tens to low hundreds of KB).
+- `/display` builds a temporary `URL.createObjectURL(new Blob([bytes]))`, feeds it to the
+  `<audio>` element, and revokes it once playback ends. Nothing server-side, nothing on
+  disk, ever.
+- The operator's own "Replay" affordance keeps the bytes in memory for the duration of
+  that review turn only (not persisted once a new question starts).
+- Conversation history (`liveAiMemory`) already only stores text — this change doesn't
+  touch it, it just stops a parallel copy of the *audio* from ever hitting the filesystem.
+
+### 4.4 Chat data model
+
+Replaces the current single-in-flight-turn `LiveAiState` shape with a real message list:
+
+```ts
+export type LiveAiRole = "user" | "assistant";
+export type LiveAiReviewStatus = "pending" | "approved" | "rejected";
+
+export interface LiveAiMessage {
+  id: string;
+  role: LiveAiRole;
+  text: string;
+  createdAt: string;
+  // Assistant messages only — irrelevant for user messages and for any
+  // message created in conversational mode (nothing to review there).
+  reviewStatus?: LiveAiReviewStatus;
+  ttsStatus?: AsyncStatus;
+  hasPlayedOnStage?: boolean;
+}
+
+export type LiveAiMode = "typed" | "conversational";
+
+export interface LiveAiState {
+  messages: LiveAiMessage[];
+  mode: LiveAiMode;
+  draftQuestion: string;       // current text in the input box
+  generationStatus: AsyncStatus; // in-flight ask() call
+  isListening: boolean;          // conversational mode's recording state
+  error: string | null;
+}
+```
+
+`GeneratedAudio` becomes transient (never stored in `LiveAiMessage` or the Zustand
+store beyond the current playback) — it lives only as long as a play/replay action needs
+it in memory.
+
+---
+
+## 5. API surface (additions/changes)
+
+```
+POST   /api/live-ai/ask          UNCHANGED — { question } -> { answer }
+POST   /api/live-ai/speak        CHANGED   — { text } -> raw audio/mpeg bytes
+                                             (was: -> { id, url, text } + a saved file)
+POST   /api/live-ai/transcribe   NEW       — multipart audio blob -> { text }
+                                             (ElevenLabs Scribe)
+GET    /api/live-ai/history      NEW       — reads liveAiMemory.recall({ threadId, resourceId })
+                                             -> { messages: {role, text, createdAt}[] }
+                                             (filters to user/assistant, flattens text parts)
+```
+
+No changes to `/api/library`, `/api/conversations`, `/api/responses`, `/api/audio-files`,
+or anything under `src/mastra/**`.
+
+---
+
+## 6. Phases & tasks
+
+Each task is meant to be built and verified independently, in order — matching how
+Phase 2 was built (Agent → Ingestion → Tools → Instance → Frontend → TTS, one sub-step
+at a time with a verification step before moving on).
+
+### Phase 3.1 — Chat UI + data model rework (typed mode only) ✅ complete
+- [x] Add `LiveAiMessage` type (§4.4); rework the `liveAi` store slice from single-turn
+      fields to `messages: LiveAiMessage[]` (`mode`/`isListening` deferred to 3.4, when
+      they're actually consumed — no sense carrying unused fields until then).
+- [x] Rebuild `LiveAiPanel.tsx` as a scrollable message list + bottom input bar with a
+      send icon (replacing the single Q&A card); Enter sends, Shift+Enter would newline.
+- [x] Distinct bubble styling for `user` (right-aligned, tinted) vs `assistant`
+      (left-aligned, outlined) messages.
+- [x] Approve/Regenerate/Reject/Play-on-Stage controls render inline on the latest
+      `pending`/`approved` assistant message only; older messages show a static
+      `✓ Approved` / `✓ Played on stage` / `✗ Rejected` badge, no actions.
+- [x] `OperatorPanel.tsx` left column reworked to a proper flex/min-h-0 fill so the
+      chat's own internal scroll region works and the input bar stays pinned.
+- **Verified** in the browser end to end: multiple questions stack as a running log;
+  Approve → GENERATING → Play on Stage → SPEAKING → ends → ONLINE all still broadcast
+  live to `/display` exactly as before; Reject marks a message rejected in place and
+  re-enables input; Regenerate marks the old draft rejected and appends a fresh pending
+  reply without losing history; input correctly disables/re-enables around the review
+  lifecycle.
+
+### Phase 3.2 — In-memory audio (no disk persistence)
+- [ ] `/api/live-ai/speak` returns raw `audio/mpeg` bytes; stop writing to
+      `public/audio/generated/`.
+- [ ] `PLAY_GENERATED_AUDIO` carries the audio `ArrayBuffer`; `/display` builds/revokes
+      a temporary object URL around it.
+- [ ] Remove the now-dead `public/audio/generated/` directory creation logic.
+- **Verify**: full typed-mode flow (ask → approve → play) works identically from the
+  UI's perspective; confirm no new files appear under `public/audio/generated/`.
+
+### Phase 3.3 — Chat history survives refresh
+- [ ] New `GET /api/live-ai/history` using `liveAiMemory.recall(...)`.
+- [ ] On `LiveAiPanel` mount, fetch and seed `messages[]` from it.
+- **Verify**: ask + approve a question, refresh the page, confirm it's still there
+  (including any rejected/regenerated drafts, per decision #10).
+
+### Phase 3.4 — Mode toggle + mic button (capture only, no AI wiring yet)
+- [ ] "Type a Question" / "Conversational" toggle in the panel header.
+- [ ] Input-device picker (`navigator.mediaDevices.enumerateDevices()`) so the operator
+      selects the sound-card/mixer input as the mic source.
+- [ ] Mic button beside the send button, visible in Conversational mode: click-to-toggle
+      start/stop recording via `MediaRecorder` against the selected device.
+- **Verify**: record a clip from the correct input device, confirm it's audible/valid —
+  no transcription or AI calls yet, just clean capture.
+
+### Phase 3.5 — Speech-to-text
+- [ ] `POST /api/live-ai/transcribe` — ElevenLabs Scribe on the recorded clip.
+- [ ] On toggle-off, send the clip, append the transcribed text as a new user message
+      in the shared chat thread.
+- **Verify**: speak a test question, confirm an accurate transcript appears as a chat
+  message.
+
+### Phase 3.6 — Auto-chain for conversational mode
+- [ ] In Conversational mode, any new user message (typed+sent or voice-transcribed)
+      skips the approval gate entirely: auto `ask` → auto `speak` → auto broadcast play.
+- [ ] Mic button becomes a kill-switch icon (reusing `sendStop`/`forceIdle`) while CORA
+      is in any active state; re-enables to the mic icon once back at `IDLE`.
+- [ ] Confirm barge-in stays disallowed — the toggle can't start a new recording while
+      CORA is thinking/generating/speaking (decision #5).
+- **Verify**: full live loop — toggle mic on, speak, toggle off, CORA responds and
+  speaks with zero manual steps; kill-switch aborts mid-response and hands the mic back.
+
+### Phase 3.7 — Polish (not blocking a working v1)
+- [ ] Recording-level/waveform indicator while listening (reuse `CoraWaveform` patterns).
+- [ ] Clearer state copy for Listening/Transcribing/Thinking/Speaking distinctly from
+      the shared `CoraStateIndicator` labels.
+- [ ] Persist the operator's chosen input device across sessions (`localStorage`).
+
+---
+
+## 7. Known risks & tradeoffs
+
+- **Cascaded-pipeline latency**: realistically 3–8 seconds of silence between the mic
+  toggling off and CORA starting to speak (STT + LLM + TTS, sequential). This is the
+  known cost of decision #3 (keeping the custom voice). Streaming TTS-as-text-generates
+  or a faster STT could shave this down later if it feels too slow live — not in scope
+  for the first working version.
+- **Agent memory includes rejected drafts** (decision #10): if the operator regenerates
+  or rejects an answer in typed mode, the agent's own context for *future* answers still
+  includes that discarded turn, since `agent.generate()` persists to memory regardless of
+  operator approval. This is a pre-existing Phase 2 characteristic, not something Phase 3
+  introduces — it just becomes visible once refreshed history reads from the same memory.
+- **`BroadcastChannel` payload size**: posting raw audio bytes tab-to-tab (§4.3) is fine
+  for a single spoken sentence (tens–low hundreds of KB) but would not scale to long-form
+  audio — not a concern for CORA's expected answer length, worth remembering if answers
+  ever get much longer.
+- **Physical audio routing** (mixer → sound card → laptop input, and CORA's spoken output
+  back out to the venue PA) is an AV setup concern outside this app's code — the app only
+  needs the correct system input *device* selected; getting CORA's output back through
+  the PA is a laptop-audio-routing question for the event's AV setup, not something built
+  here.
