@@ -105,8 +105,17 @@ export interface LiveAiMessage {
   hasPlayedOnStage?: boolean;
 }
 
+/**
+ * "typed" keeps the human-in-loop Approve/Regenerate/Reject/Play flow — the
+ * permanent fallback. "conversational" (speech-to-speech) skips approval
+ * entirely once wired up (Phase 3.6); both modes share one chat thread —
+ * this only changes how a *new* turn behaves, not which messages are shown.
+ */
+export type LiveAiMode = "typed" | "conversational";
+
 export interface LiveAiState {
   messages: LiveAiMessage[];
+  mode: LiveAiMode;
   /** Current text in the chat input box — kept in the store so it survives whatever re-renders happen mid-typing. */
   draftQuestion: string;
   /** Tracks the in-flight ask() call (before the assistant message even exists yet). */

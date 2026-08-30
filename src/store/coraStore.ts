@@ -45,7 +45,7 @@ interface CoraStore {
   setAudioLevel: (level: number) => void;
   setError: (error: CoraError) => void;
   dismissError: () => void;
-  setLiveAi: (liveAi: Partial<Pick<LiveAiState, "draftQuestion" | "generationStatus" | "error">>) => void;
+  setLiveAi: (liveAi: Partial<Pick<LiveAiState, "draftQuestion" | "generationStatus" | "error" | "mode">>) => void;
   appendLiveAiMessage: (message: LiveAiMessage) => void;
   /** Optimistic per-message patch (review/TTS status, generatedAudio, hasPlayedOnStage) — mirrors patchLibraryResponse's pattern below. */
   patchLiveAiMessage: (id: string, patch: Partial<LiveAiMessage>) => void;
@@ -65,6 +65,7 @@ const initialPlayback: PlaybackState = {
 
 const initialLiveAi: LiveAiState = {
   messages: [],
+  mode: "typed",
   draftQuestion: "",
   generationStatus: "idle",
   error: null,

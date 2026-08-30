@@ -297,14 +297,32 @@ at a time with a verification step before moving on).
   appends with live Approve/Regenerate/Reject, distinct from the read-only loaded
   turns above it.
 
-### Phase 3.4 — Mode toggle + mic button (capture only, no AI wiring yet)
-- [ ] "Type a Question" / "Conversational" toggle in the panel header.
-- [ ] Input-device picker (`navigator.mediaDevices.enumerateDevices()`) so the operator
-      selects the sound-card/mixer input as the mic source.
-- [ ] Mic button beside the send button, visible in Conversational mode: click-to-toggle
-      start/stop recording via `MediaRecorder` against the selected device.
-- **Verify**: record a clip from the correct input device, confirm it's audible/valid —
-  no transcription or AI calls yet, just clean capture.
+### Phase 3.4 — Mode toggle + mic button (capture only, no AI wiring yet) ✅ complete
+- [x] "Type a Question" / "Conversational" toggle in the panel header — `LiveAiState`
+      gains `mode: "typed" | "conversational"`; both modes share the one chat log per
+      decision #7, the toggle only changes which input controls are shown.
+- [x] Input-device picker (`navigator.mediaDevices.enumerateDevices()`, filtered to
+      `audioinput`) so the operator selects the sound-card/mixer input as the mic
+      source; labels only populate once mic permission has been granted once.
+- [x] Mic button beside the send button, visible only in Conversational mode:
+      click-to-toggle (not press-and-hold, per decision #4) start/stop recording via
+      `MediaRecorder` against the selected device. The same button also doubles as the
+      kill-switch (reusing `sendStop`) whenever `coraState !== "IDLE"` for any reason —
+      the morph the original design called for, even though nothing can drive CORA into
+      those states from voice yet (that's 3.5/3.6).
+      Starting a recording calls `sendListen()` so `/display` visibly shows LISTENING
+      too, not just the operator's own preview.
+- [x] Blob URL lifecycle for the recorded clip handled the same way as the generated-
+      audio bytes in 3.2 — revoked on a new recording, and on unmount.
+- **Verified**: mode toggle switches the input row correctly; the device picker lists
+  inputs; clicking the mic button correctly calls `getUserMedia`/`MediaRecorder`, and
+  a denied/blocked permission degrades cleanly (clear inline error, no stuck state, can
+  retry) rather than crashing.
+  **Known gap**: this session's browser-automation pane blocks real microphone access
+  by policy, so actual audio capture from a live input device (the mixer → sound card
+  path) could not be exercised here — only the code path, UI states, and graceful
+  failure handling were verified. This needs a real run on the operator's own machine
+  with the actual audio interface connected before trusting it live.
 
 ### Phase 3.5 — Speech-to-text
 - [ ] `POST /api/live-ai/transcribe` — ElevenLabs Scribe on the recorded clip.

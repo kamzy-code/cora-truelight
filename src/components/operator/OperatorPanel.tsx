@@ -246,6 +246,7 @@ export function OperatorPanel() {
               sendPlayGeneratedAudio={sendPlayGeneratedAudio}
               sendSetState={sendSetState}
               sendStop={sendStop}
+              sendListen={sendListen}
             />
           </section>
         </div>

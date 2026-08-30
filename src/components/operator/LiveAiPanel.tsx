@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useCoraStore } from "@/src/store/coraStore";
-import type { CoraState, GeneratedAudio, LiveAiMessage } from "@/src/types";
+import type { CoraState, GeneratedAudio, LiveAiMessage, LiveAiMode } from "@/src/types";
 
 interface LiveAiPanelProps {
   displayConnected: boolean;
@@ -10,6 +10,8 @@ interface LiveAiPanelProps {
   sendSetState: (state: CoraState) => void;
   /** Broadcasts a real STOP (halts display audio too, not just the visual state) plus the local reset — used instead of a bare sendSetState("IDLE") so an unrelated quick-response or a previous Live AI answer still playing on stage always gets silenced before this panel repurposes coraState. */
   sendStop: () => void;
+  /** Broadcasts LISTENING (same command the operator's manual mic button sends) — Conversational mode's own mic reuses it so the display visibly shows CORA listening while capturing audio, not just the operator's own preview. */
+  sendListen: () => void;
 }
 
 function SendIcon() {
@@ -17,6 +19,24 @@ function SendIcon() {
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <line x1="22" y1="2" x2="11" y2="13" />
       <polygon points="22 2 15 22 11 13 2 9 22 2" />
+    </svg>
+  );
+}
+
+function MicIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="9" y="2" width="6" height="12" rx="3" />
+      <path d="M5 10a7 7 0 0 0 14 0" />
+      <line x1="12" y1="19" x2="12" y2="22" />
+    </svg>
+  );
+}
+
+function StopSquareIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+      <rect x="5" y="5" width="14" height="14" rx="1.5" />
     </svg>
   );
 }
@@ -43,8 +63,15 @@ function SendIcon() {
  * broadcast — display's own playAudioNow takes it from there into SPEAKING,
  * echoed back like any other playback.
  */
-export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio, sendSetState, sendStop }: LiveAiPanelProps) {
+export function LiveAiPanel({
+  displayConnected,
+  sendPlayGeneratedAudio,
+  sendSetState,
+  sendStop,
+  sendListen,
+}: LiveAiPanelProps) {
   const messages = useCoraStore((s) => s.liveAi.messages);
+  const mode = useCoraStore((s) => s.liveAi.mode);
   const draftQuestion = useCoraStore((s) => s.liveAi.draftQuestion);
   const generationStatus = useCoraStore((s) => s.liveAi.generationStatus);
   const error = useCoraStore((s) => s.liveAi.error);
@@ -53,6 +80,100 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio, sendSetS
   const patchLiveAiMessage = useCoraStore((s) => s.patchLiveAiMessage);
   const coraState = useCoraStore((s) => s.coraState);
   const send = useCoraStore((s) => s.send);
+
+  // Conversational mode's capture — no transcription/AI wiring yet (Phase
+  // 3.5). isRecording/the recorded clip are pure local UI state: nothing
+  // here needs cross-tab sync or to survive a refresh.
+  const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState("");
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordedClipUrl, setRecordedClipUrl] = useState<string | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const refreshAudioDevices = useCallback(async () => {
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setAudioDevices(devices.filter((d) => d.kind === "audioinput"));
+    } catch {
+      // Enumeration failing just means the picker stays empty — not fatal.
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of real external browser state on mount, not derived from props/state
+    void refreshAudioDevices();
+  }, [refreshAudioDevices]);
+
+  // Always release the previous clip's object URL and any live mic stream —
+  // same "revoke on every teardown path" lesson as CoraController's
+  // generated-audio blob handling.
+  const teardownRecording = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    mediaRecorderRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      teardownRecording();
+      setRecordedClipUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+    };
+  }, [teardownRecording]);
+
+  const startRecording = useCallback(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: selectedDeviceId ? { deviceId: { exact: selectedDeviceId } } : true,
+      });
+      streamRef.current = stream;
+      void refreshAudioDevices(); // labels are only populated once permission is granted
+      recordedChunksRef.current = [];
+      const recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) recordedChunksRef.current.push(e.data);
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+      sendListen(); // visible on /display too, same as the manual mic button
+      setLiveAi({ error: null });
+    } catch {
+      setLiveAi({ error: "Couldn't access the microphone — check permissions and the selected input device." });
+    }
+  }, [selectedDeviceId, refreshAudioDevices, sendListen, setLiveAi]);
+
+  const stopRecording = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder) return;
+    recorder.onstop = () => {
+      const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+      setRecordedClipUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(blob);
+      });
+      teardownRecording();
+    };
+    recorder.stop();
+    setIsRecording(false);
+    sendStop();
+  }, [teardownRecording, sendStop]);
+
+  const handleMicClick = useCallback(() => {
+    if (isRecording) {
+      stopRecording();
+      return;
+    }
+    if (coraState !== "IDLE") {
+      sendStop(); // kill-switch — something else (or a future auto-chained turn) is active
+      return;
+    }
+    void startRecording();
+  }, [isRecording, coraState, stopRecording, sendStop, startRecording]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -222,8 +343,35 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio, sendSetS
     patchLiveAiMessage(lastMessage.id, { hasPlayedOnStage: true });
   }, [lastMessage, sendPlayGeneratedAudio, patchLiveAiMessage]);
 
+  const setMode = useCallback((next: LiveAiMode) => setLiveAi({ mode: next }), [setLiveAi]);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 gap-1">
+        <button
+          type="button"
+          onClick={() => setMode("typed")}
+          className="flex-1 rounded border py-1 font-mono text-[9px] uppercase tracking-wide"
+          style={{
+            borderColor: mode === "typed" ? "var(--color-primary)" : "rgba(255,255,255,0.1)",
+            color: mode === "typed" ? "var(--color-primary)" : "var(--color-muted)",
+          }}
+        >
+          Type a Question
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("conversational")}
+          className="flex-1 rounded border py-1 font-mono text-[9px] uppercase tracking-wide"
+          style={{
+            borderColor: mode === "conversational" ? "var(--color-primary)" : "rgba(255,255,255,0.1)",
+            color: mode === "conversational" ? "var(--color-primary)" : "var(--color-muted)",
+          }}
+        >
+          Conversational
+        </button>
+      </div>
+
       <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
         {messages.length === 0 && !isAsking && (
           <p className="text-xs text-muted">Ask CORA a question to get started.</p>
@@ -343,16 +491,54 @@ export function LiveAiPanel({ displayConnected, sendPlayGeneratedAudio, sendSetS
         </p>
       )}
 
+      {mode === "conversational" && (
+        <div className="flex shrink-0 flex-col gap-1.5">
+          <select
+            value={selectedDeviceId}
+            onChange={(e) => setSelectedDeviceId(e.target.value)}
+            disabled={isRecording}
+            className="rounded border border-white/10 bg-white/[0.02] p-1.5 text-[10px] text-muted disabled:opacity-50"
+          >
+            <option value="">Default microphone</option>
+            {audioDevices.map((d) => (
+              <option key={d.deviceId} value={d.deviceId}>
+                {d.label || `Microphone ${d.deviceId.slice(0, 6)}`}
+              </option>
+            ))}
+          </select>
+          {recordedClipUrl && (
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[9px] uppercase tracking-wide text-muted">Last capture (preview only)</span>
+              <audio src={recordedClipUrl} controls className="h-7 flex-1" />
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex shrink-0 gap-2">
         <textarea
           value={draftQuestion}
           onChange={(e) => setLiveAi({ draftQuestion: e.target.value })}
           onKeyDown={handleKeyDown}
           placeholder="Type the audience's question…"
-          disabled={isBusy}
+          disabled={isBusy || isRecording}
           rows={1}
           className="w-full resize-none rounded border border-white/10 bg-white/[0.02] p-2 text-sm placeholder:text-muted focus:border-primary/60 focus:outline-none disabled:opacity-50"
         />
+        {mode === "conversational" && (
+          <button
+            type="button"
+            onClick={handleMicClick}
+            title={isRecording ? "Stop listening" : coraState !== "IDLE" ? "Stop CORA" : "Start listening"}
+            className="flex shrink-0 items-center justify-center rounded border px-3"
+            style={{
+              borderColor: isRecording || coraState !== "IDLE" ? "var(--color-error)" : "rgba(255,255,255,0.1)",
+              color: isRecording || coraState !== "IDLE" ? "var(--color-error)" : "var(--color-text)",
+            }}
+          >
+            {isRecording || coraState !== "IDLE" ? <StopSquareIcon /> : <MicIcon />}
+          </button>
+        )}
         <button
           type="button"
           onClick={handleSend}
