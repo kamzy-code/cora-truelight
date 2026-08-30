@@ -50,9 +50,13 @@ function StopSquareIcon() {
  * Two input modes share one chat thread (decision #7): "typed" keeps the
  * human-in-loop Approve/Regenerate/Reject/Play flow below; "conversational"
  * adds mic capture — click-to-toggle recording, transcribed via ElevenLabs
- * Scribe, fed into the same ask() as a typed question would be (auto-chain
- * skipping approval entirely lands in Phase 3.6, not here — for now a
- * conversational-mode turn still goes through the same review as typed).
+ * Scribe, fed into the same ask() as a typed question would be — but in
+ * that mode ask() immediately hands the answer to autoRespond(), which
+ * skips the review gate entirely (THINKING -> GENERATING -> played on stage,
+ * no clicks). The mode check happens once, at the moment the answer arrives,
+ * so switching modes mid-question never leaves a turn half-approved. The
+ * mic button doubles as the kill-switch (barge-in stays disallowed — it
+ * can't start listening again until CORA's back at IDLE).
  *
  * Approve triggers /api/live-ai/speak (ElevenLabs) and, once audio is ready,
  * a separate "Play on Stage" gesture actually broadcasts it to the display —
@@ -137,6 +141,53 @@ export function LiveAiPanel({
     sendSetState("THINKING"); // unconditional — cheap to re-send, and self-heals if display missed an earlier one
   }, [sendStop, send, sendSetState]);
 
+  const generateAudio = useCallback(
+    async (messageId: string, text: string): Promise<GeneratedAudio | null> => {
+      patchLiveAiMessage(messageId, { ttsStatus: "pending" });
+      setLiveAi({ error: null });
+      try {
+        const res = await fetch("/api/live-ai/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error ?? `Request failed: ${res.status}`);
+        }
+        const bytes = await res.arrayBuffer();
+        const audio: GeneratedAudio = { id: crypto.randomUUID(), bytes, text };
+        patchLiveAiMessage(messageId, { ttsStatus: "success", generatedAudio: audio });
+        return audio;
+      } catch (err) {
+        patchLiveAiMessage(messageId, { ttsStatus: "error" });
+        setLiveAi({ error: err instanceof Error ? err.message : "Failed to generate audio." });
+        return null;
+      }
+    },
+    [patchLiveAiMessage, setLiveAi]
+  );
+
+  /**
+   * Conversational mode's no-human-gate path: an answer that just arrived
+   * skips straight from THINKING (already entered by ask()) through
+   * GENERATING to actually playing on stage, no Approve/Play click. Typed
+   * mode never calls this — its answers stay "pending" until the operator
+   * acts (see handleApprove/handlePlayOnStage below).
+   */
+  const autoRespond = useCallback(
+    async (messageId: string, text: string) => {
+      patchLiveAiMessage(messageId, { reviewStatus: "approved" });
+      send({ type: "GENERATE" });
+      sendSetState("GENERATING");
+      const audio = await generateAudio(messageId, text);
+      if (!audio) return; // error already surfaced by generateAudio
+      sendPlayGeneratedAudio(audio);
+      patchLiveAiMessage(messageId, { hasPlayedOnStage: true });
+    },
+    [patchLiveAiMessage, send, sendSetState, generateAudio, sendPlayGeneratedAudio]
+  );
+
   const ask = useCallback(
     async (questionText: string) => {
       appendLiveAiMessage({
@@ -155,10 +206,13 @@ export function LiveAiPanel({
         });
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error ?? `Request failed: ${res.status}`);
-        // CORA stays THINKING here even though the request resolved — it
-        // only advances once the operator approves the answer below.
+        const messageId = crypto.randomUUID();
+        // CORA stays THINKING here even though the request resolved — in
+        // typed mode it only advances once the operator approves the answer
+        // below; in conversational mode autoRespond immediately takes it
+        // the rest of the way with no human gate.
         appendLiveAiMessage({
-          id: crypto.randomUUID(),
+          id: messageId,
           role: "assistant",
           text: body.answer,
           createdAt: new Date().toISOString(),
@@ -168,6 +222,9 @@ export function LiveAiPanel({
           hasPlayedOnStage: false,
         });
         setLiveAi({ generationStatus: "success" });
+        if (useCoraStore.getState().liveAi.mode === "conversational") {
+          void autoRespond(messageId, body.answer);
+        }
       } catch (err) {
         setLiveAi({
           generationStatus: "error",
@@ -175,34 +232,7 @@ export function LiveAiPanel({
         });
       }
     },
-    [appendLiveAiMessage, enterThinking, setLiveAi]
-  );
-
-  const generateAudio = useCallback(
-    async (messageId: string, text: string) => {
-      patchLiveAiMessage(messageId, { ttsStatus: "pending" });
-      setLiveAi({ error: null });
-      try {
-        const res = await fetch("/api/live-ai/speak", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
-        });
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error ?? `Request failed: ${res.status}`);
-        }
-        const bytes = await res.arrayBuffer();
-        patchLiveAiMessage(messageId, {
-          ttsStatus: "success",
-          generatedAudio: { id: crypto.randomUUID(), bytes, text } satisfies GeneratedAudio,
-        });
-      } catch (err) {
-        patchLiveAiMessage(messageId, { ttsStatus: "error" });
-        setLiveAi({ error: err instanceof Error ? err.message : "Failed to generate audio." });
-      }
-    },
-    [patchLiveAiMessage, setLiveAi]
+    [appendLiveAiMessage, enterThinking, setLiveAi, autoRespond]
   );
 
   // Conversational mode's capture. isRecording/isTranscribing are pure local

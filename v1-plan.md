@@ -345,15 +345,27 @@ at a time with a verification step before moving on).
   **Same known gap as 3.4**: needs a real run with an actual microphone/audio interface
   to confirm live speech transcribes accurately, not just the round-trip plumbing.
 
-### Phase 3.6 — Auto-chain for conversational mode
-- [ ] In Conversational mode, any new user message (typed+sent or voice-transcribed)
-      skips the approval gate entirely: auto `ask` → auto `speak` → auto broadcast play.
-- [ ] Mic button becomes a kill-switch icon (reusing `sendStop`/`forceIdle`) while CORA
-      is in any active state; re-enables to the mic icon once back at `IDLE`.
-- [ ] Confirm barge-in stays disallowed — the toggle can't start a new recording while
-      CORA is thinking/generating/speaking (decision #5).
-- **Verify**: full live loop — toggle mic on, speak, toggle off, CORA responds and
-  speaks with zero manual steps; kill-switch aborts mid-response and hands the mic back.
+### Phase 3.6 — Auto-chain for conversational mode ✅ complete
+- [x] `ask()` checks the live `mode` (read fresh at the moment the answer arrives, not
+      captured when the question was sent, so switching modes mid-question can't leave
+      a turn half-approved) and, in Conversational mode, immediately hands the new
+      assistant message to a new `autoRespond()`: approve → `GENERATE` → TTS → broadcast
+      play, with zero clicks. Typed mode is completely untouched — same `ask()`, same
+      pending-review path as before. `generateAudio` now returns the `GeneratedAudio`
+      (or `null` on failure) instead of only patching the message, so both the manual
+      Approve flow and `autoRespond` can share it without duplicating the TTS call.
+- [x] Mic button kill-switch and barge-in prevention needed no new code — Phase 3.4
+      already built both (`micBusy`/`handleMicClick` react to `coraState`), they just
+      had nothing to exercise them from voice until this phase wired the auto-chain.
+- **Verified** end-to-end with a real display tab, using typed input in Conversational
+  mode (this session still can't access a real mic, but per the design, typed input in
+  Conversational mode goes through the exact same `ask()` → `autoRespond()` path a
+  transcribed one would): sent a question and, with no clicks at all, watched
+  THINKING → PREPARING RESPONSE → SPEAKING → ONLINE complete on `/display`, and the
+  chat log show "✓ Played on stage" directly — no Approve/Regenerate/Reject ever
+  appeared. Also fired a second question and hit the kill-switch mid-SPEAKING: audio
+  cut immediately, state returned to ONLINE, and the mic button was instantly ready to
+  listen again, not stuck.
 
 ### Phase 3.7 — Polish (not blocking a working v1)
 - [ ] Recording-level/waveform indicator while listening (reuse `CoraWaveform` patterns).
