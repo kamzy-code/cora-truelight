@@ -277,6 +277,17 @@ at a time with a verification step before moving on).
   Replay re-uses the in-memory bytes without re-calling ElevenLabs; the kill-switch
   (Stop) mid-speech correctly halts audio and releases the blob URL; no console errors,
   no orphaned files.
+- **Bug found post-3.6 and fixed**: `stopPlayback()` (the kill-switch path) revoked the
+  blob URL *before* pausing the `<audio>` element — while the element's `src` still
+  referenced the just-invalidated blob, touching `currentTime` on it made Chromium
+  raise a native media error, which surfaced as CORA spuriously going
+  "TEMPORARILY UNAVAILABLE" right after an interrupted turn (e.g. mid-transcription of
+  the next question). Fixed by reordering to `audioManager.stop()` *then*
+  `releaseCurrentBlobUrl()` — `playAudioNow`/`playResponse` never had this bug since
+  they immediately point `src` at a new source rather than re-touching the stale one.
+  Reproduced (kill-switch mid-SPEAKING) and confirmed fixed: state now returns cleanly
+  to ONLINE with no delayed error, and a follow-up turn immediately after completes
+  normally.
 
 ### Phase 3.3 — Chat history survives refresh ✅ complete
 - [x] New `GET /api/live-ai/history` using `liveAiMemory.recall({ threadId, resourceId })`

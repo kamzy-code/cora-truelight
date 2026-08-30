@@ -198,8 +198,8 @@ export function useCoraController() {
 
   function stopPlayback(): void {
     playTokenRef.current++; // cancel any in-flight warm-up sequence
-    releaseCurrentBlobUrl();
     audioManager.stop();
+    releaseCurrentBlobUrl();
     setPlayback({ status: "idle", currentTime: 0 });
     send({ type: "STOP" });
   }
