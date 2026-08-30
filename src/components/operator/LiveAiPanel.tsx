@@ -47,6 +47,13 @@ function StopSquareIcon() {
  * (typed question + CORA's reply) stays in view. Only the most recent CORA
  * reply is ever actionable; everything before it is read-only history.
  *
+ * Two input modes share one chat thread (decision #7): "typed" keeps the
+ * human-in-loop Approve/Regenerate/Reject/Play flow below; "conversational"
+ * adds mic capture — click-to-toggle recording, transcribed via ElevenLabs
+ * Scribe, fed into the same ask() as a typed question would be (auto-chain
+ * skipping approval entirely lands in Phase 3.6, not here — for now a
+ * conversational-mode turn still goes through the same review as typed).
+ *
  * Approve triggers /api/live-ai/speak (ElevenLabs) and, once audio is ready,
  * a separate "Play on Stage" gesture actually broadcasts it to the display —
  * approving text and committing to speak it out loud are kept as two
@@ -81,106 +88,18 @@ export function LiveAiPanel({
   const coraState = useCoraStore((s) => s.coraState);
   const send = useCoraStore((s) => s.send);
 
-  // Conversational mode's capture — no transcription/AI wiring yet (Phase
-  // 3.5). isRecording/the recorded clip are pure local UI state: nothing
-  // here needs cross-tab sync or to survive a refresh.
-  const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
-  const [selectedDeviceId, setSelectedDeviceId] = useState("");
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordedClipUrl, setRecordedClipUrl] = useState<string | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
-  const streamRef = useRef<MediaStream | null>(null);
-
-  const refreshAudioDevices = useCallback(async () => {
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      setAudioDevices(devices.filter((d) => d.kind === "audioinput"));
-    } catch {
-      // Enumeration failing just means the picker stays empty — not fatal.
-    }
-  }, []);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of real external browser state on mount, not derived from props/state
-    void refreshAudioDevices();
-  }, [refreshAudioDevices]);
-
-  // Always release the previous clip's object URL and any live mic stream —
-  // same "revoke on every teardown path" lesson as CoraController's
-  // generated-audio blob handling.
-  const teardownRecording = useCallback(() => {
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-    mediaRecorderRef.current = null;
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      teardownRecording();
-      setRecordedClipUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
-    };
-  }, [teardownRecording]);
-
-  const startRecording = useCallback(async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: selectedDeviceId ? { deviceId: { exact: selectedDeviceId } } : true,
-      });
-      streamRef.current = stream;
-      void refreshAudioDevices(); // labels are only populated once permission is granted
-      recordedChunksRef.current = [];
-      const recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) recordedChunksRef.current.push(e.data);
-      };
-      mediaRecorderRef.current = recorder;
-      recorder.start();
-      setIsRecording(true);
-      sendListen(); // visible on /display too, same as the manual mic button
-      setLiveAi({ error: null });
-    } catch {
-      setLiveAi({ error: "Couldn't access the microphone — check permissions and the selected input device." });
-    }
-  }, [selectedDeviceId, refreshAudioDevices, sendListen, setLiveAi]);
-
-  const stopRecording = useCallback(() => {
-    const recorder = mediaRecorderRef.current;
-    if (!recorder) return;
-    recorder.onstop = () => {
-      const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || "audio/webm" });
-      setRecordedClipUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return URL.createObjectURL(blob);
-      });
-      teardownRecording();
-    };
-    recorder.stop();
-    setIsRecording(false);
-    sendStop();
-  }, [teardownRecording, sendStop]);
-
-  const handleMicClick = useCallback(() => {
-    if (isRecording) {
-      stopRecording();
-      return;
-    }
-    if (coraState !== "IDLE") {
-      sendStop(); // kill-switch — something else (or a future auto-chained turn) is active
-      return;
-    }
-    void startRecording();
-  }, [isRecording, coraState, stopRecording, sendStop, startRecording]);
-
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, generationStatus]);
 
-
+  // Rebuilds the chat log from Mastra's own conversation memory on mount —
+  // no separate history store exists (see /api/live-ai/history). Loaded
+  // messages are marked settled (approved + already played) regardless of
+  // position in the list, since there's no way to know post-refresh whether
+  // an old answer was actually approved in its original session — reviewing
+  // stale history doesn't make sense, only genuinely new turns should ever
+  // show Approve/Regenerate/Reject or a Play button.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -286,12 +205,118 @@ export function LiveAiPanel({
     [patchLiveAiMessage, setLiveAi]
   );
 
+  // Conversational mode's capture. isRecording/isTranscribing are pure local
+  // UI state: nothing here needs cross-tab sync or to survive a refresh —
+  // once transcribed, the result flows into the same ask() typed mode uses.
+  const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState("");
+  const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const refreshAudioDevices = useCallback(async () => {
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setAudioDevices(devices.filter((d) => d.kind === "audioinput"));
+    } catch {
+      // Enumeration failing just means the picker stays empty — not fatal.
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of real external browser state on mount, not derived from props/state
+    void refreshAudioDevices();
+  }, [refreshAudioDevices]);
+
+  const teardownRecording = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    mediaRecorderRef.current = null;
+  }, []);
+
+  useEffect(() => teardownRecording, [teardownRecording]);
+
+  const transcribeAndAsk = useCallback(
+    async (blob: Blob) => {
+      setIsTranscribing(true);
+      setLiveAi({ error: null });
+      try {
+        const formData = new FormData();
+        formData.append("file", blob, "clip.webm");
+        const res = await fetch("/api/live-ai/transcribe", { method: "POST", body: formData });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error ?? `Request failed: ${res.status}`);
+        const text = typeof body.text === "string" ? body.text.trim() : "";
+        if (!text) {
+          setLiveAi({ error: "Didn't catch that — please try again." });
+          return;
+        }
+        void ask(text);
+      } catch (err) {
+        setLiveAi({ error: err instanceof Error ? err.message : "Failed to transcribe audio." });
+      } finally {
+        setIsTranscribing(false);
+      }
+    },
+    [ask, setLiveAi]
+  );
+
+  const startRecording = useCallback(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: selectedDeviceId ? { deviceId: { exact: selectedDeviceId } } : true,
+      });
+      streamRef.current = stream;
+      void refreshAudioDevices(); // labels are only populated once permission is granted
+      recordedChunksRef.current = [];
+      const recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) recordedChunksRef.current.push(e.data);
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+      sendListen(); // visible on /display too, same as the manual mic button
+      setLiveAi({ error: null });
+    } catch {
+      setLiveAi({ error: "Couldn't access the microphone — check permissions and the selected input device." });
+    }
+  }, [selectedDeviceId, refreshAudioDevices, sendListen, setLiveAi]);
+
+  const stopRecording = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder) return;
+    recorder.onstop = () => {
+      const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+      teardownRecording();
+      void transcribeAndAsk(blob);
+    };
+    recorder.stop();
+    setIsRecording(false);
+    sendStop();
+  }, [teardownRecording, transcribeAndAsk, sendStop]);
+
+  const handleMicClick = useCallback(() => {
+    if (isTranscribing) return;
+    if (isRecording) {
+      stopRecording();
+      return;
+    }
+    if (coraState !== "IDLE") {
+      sendStop(); // kill-switch — something else (or an in-progress conversational turn) is active
+      return;
+    }
+    void startRecording();
+  }, [isTranscribing, isRecording, coraState, stopRecording, sendStop, startRecording]);
+
   const lastMessage: LiveAiMessage | null = messages[messages.length - 1] ?? null;
   const lastIsPendingAssistant = lastMessage?.role === "assistant" && lastMessage.reviewStatus === "pending";
   const lastIsApprovedUnplayed =
     lastMessage?.role === "assistant" && lastMessage.reviewStatus === "approved" && !lastMessage.hasPlayedOnStage;
   const isAsking = generationStatus === "pending";
-  const isBusy = isAsking || lastIsPendingAssistant || lastIsApprovedUnplayed;
+  const isBusy = isAsking || isTranscribing || lastIsPendingAssistant || lastIsApprovedUnplayed;
 
   const isSpeaking = coraState === "SPEAKING";
 
@@ -344,6 +369,8 @@ export function LiveAiPanel({
   }, [lastMessage, sendPlayGeneratedAudio, patchLiveAiMessage]);
 
   const setMode = useCallback((next: LiveAiMode) => setLiveAi({ mode: next }), [setLiveAi]);
+
+  const micBusy = isRecording || isTranscribing || coraState !== "IDLE";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -483,6 +510,17 @@ export function LiveAiPanel({
             </div>
           </div>
         )}
+
+        {isTranscribing && (
+          <div className="flex justify-end">
+            <div
+              className="rounded-lg px-3 py-2 text-sm text-muted"
+              style={{ background: "rgba(var(--color-primary-rgb), 0.08)" }}
+            >
+              Transcribing…
+            </div>
+          </div>
+        )}
       </div>
 
       {error && (
@@ -492,27 +530,19 @@ export function LiveAiPanel({
       )}
 
       {mode === "conversational" && (
-        <div className="flex shrink-0 flex-col gap-1.5">
-          <select
-            value={selectedDeviceId}
-            onChange={(e) => setSelectedDeviceId(e.target.value)}
-            disabled={isRecording}
-            className="rounded border border-white/10 bg-white/[0.02] p-1.5 text-[10px] text-muted disabled:opacity-50"
-          >
-            <option value="">Default microphone</option>
-            {audioDevices.map((d) => (
-              <option key={d.deviceId} value={d.deviceId}>
-                {d.label || `Microphone ${d.deviceId.slice(0, 6)}`}
-              </option>
-            ))}
-          </select>
-          {recordedClipUrl && (
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[9px] uppercase tracking-wide text-muted">Last capture (preview only)</span>
-              <audio src={recordedClipUrl} controls className="h-7 flex-1" />
-            </div>
-          )}
-        </div>
+        <select
+          value={selectedDeviceId}
+          onChange={(e) => setSelectedDeviceId(e.target.value)}
+          disabled={isRecording}
+          className="shrink-0 rounded border border-white/10 bg-white/[0.02] p-1.5 text-[10px] text-muted disabled:opacity-50"
+        >
+          <option value="">Default microphone</option>
+          {audioDevices.map((d) => (
+            <option key={d.deviceId} value={d.deviceId}>
+              {d.label || `Microphone ${d.deviceId.slice(0, 6)}`}
+            </option>
+          ))}
+        </select>
       )}
 
       <div className="flex shrink-0 gap-2">
@@ -529,14 +559,15 @@ export function LiveAiPanel({
           <button
             type="button"
             onClick={handleMicClick}
+            disabled={isTranscribing}
             title={isRecording ? "Stop listening" : coraState !== "IDLE" ? "Stop CORA" : "Start listening"}
-            className="flex shrink-0 items-center justify-center rounded border px-3"
+            className="flex shrink-0 items-center justify-center rounded border px-3 disabled:cursor-not-allowed disabled:opacity-30"
             style={{
-              borderColor: isRecording || coraState !== "IDLE" ? "var(--color-error)" : "rgba(255,255,255,0.1)",
-              color: isRecording || coraState !== "IDLE" ? "var(--color-error)" : "var(--color-text)",
+              borderColor: micBusy ? "var(--color-error)" : "rgba(255,255,255,0.1)",
+              color: micBusy ? "var(--color-error)" : "var(--color-text)",
             }}
           >
-            {isRecording || coraState !== "IDLE" ? <StopSquareIcon /> : <MicIcon />}
+            {micBusy ? <StopSquareIcon /> : <MicIcon />}
           </button>
         )}
         <button

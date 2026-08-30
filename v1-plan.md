@@ -324,12 +324,26 @@ at a time with a verification step before moving on).
   failure handling were verified. This needs a real run on the operator's own machine
   with the actual audio interface connected before trusting it live.
 
-### Phase 3.5 — Speech-to-text
-- [ ] `POST /api/live-ai/transcribe` — ElevenLabs Scribe on the recorded clip.
-- [ ] On toggle-off, send the clip, append the transcribed text as a new user message
-      in the shared chat thread.
-- **Verify**: speak a test question, confirm an accurate transcript appears as a chat
-  message.
+### Phase 3.5 — Speech-to-text ✅ complete
+- [x] `POST /api/live-ai/transcribe` — accepts a multipart `file` field, calls
+      ElevenLabs Scribe (`ELEVENLABS_STT_MODEL_ID`, default `scribe_v1`), returns
+      `{ text }`.
+- [x] On toggle-off, the recorded clip is sent to `/transcribe` and the resulting text
+      is fed straight into the existing `ask()` — the same function typed mode uses, so
+      a conversational turn goes through the same Approve/Regenerate/Reject review as
+      typed for now (mode-aware auto-chain skipping approval is Phase 3.6, not this).
+      A brief "Transcribing…" bubble covers the gap between stopping the recording and
+      the LLM call actually starting.
+- **Verified** via a self-contained round-trip (this session's browser pane blocks real
+  microphone access, so a live spoken test wasn't possible): generated a clip through
+  the already-working `/api/live-ai/speak`, fed it into the new `/transcribe` endpoint,
+  and got back the original sentence back near-verbatim (case/punctuation normalized,
+  as expected for STT). Also verified `/transcribe`'s error paths (no file, empty file
+  → clean 400s) and, in the browser, that a denied/blocked `getUserMedia` call degrades
+  to a clear inline error with the mic button immediately ready to retry — no stuck
+  state — and that typed mode is completely unaffected by any of this.
+  **Same known gap as 3.4**: needs a real run with an actual microphone/audio interface
+  to confirm live speech transcribes accurately, not just the round-trip plumbing.
 
 ### Phase 3.6 — Auto-chain for conversational mode
 - [ ] In Conversational mode, any new user message (typed+sent or voice-transcribed)

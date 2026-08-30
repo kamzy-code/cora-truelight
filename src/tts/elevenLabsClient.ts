@@ -1,4 +1,4 @@
-import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
+import { ElevenLabsClient, type ElevenLabs } from "@elevenlabs/elevenlabs-js";
 
 const apiKey = process.env.ELEVENLABS_API_KEY;
 if (!apiKey) {
@@ -13,3 +13,5 @@ if (!voiceId) {
 export const elevenLabsClient = new ElevenLabsClient({ apiKey });
 export const ELEVENLABS_VOICE_ID = voiceId;
 export const ELEVENLABS_MODEL_ID = process.env.ELEVENLABS_MODEL_ID ?? "eleven_turbo_v2_5";
+export const ELEVENLABS_STT_MODEL_ID = (process.env.ELEVENLABS_STT_MODEL_ID ??
+  "scribe_v1") as ElevenLabs.SpeechToTextConvertRequestModelId;
