@@ -41,6 +41,55 @@ function StopSquareIcon() {
   );
 }
 
+const MIC_DEVICE_STORAGE_KEY = "cora-live-ai-mic-device";
+
+/**
+ * Live input-level bar sourced from the same MediaStream MediaRecorder is
+ * capturing — canvas + requestAnimationFrame, same pattern as CoraWaveform,
+ * but a separate minimal implementation rather than reusing that component
+ * directly, since CoraWaveform is hard-wired to coraState === "SPEAKING"
+ * (audience-facing playback) and this is a distinct concern (confirming the
+ * operator's mixer/sound-card input is actually picking up sound).
+ */
+function MicLevelMeter({ analyser }: { analyser: AnalyserNode | null }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx || !analyser) return;
+
+    const primary = getComputedStyle(document.documentElement).getPropertyValue("--color-primary").trim();
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    const width = canvas.width;
+    const height = canvas.height;
+    let rafId: number;
+
+    function draw() {
+      analyser!.getByteTimeDomainData(data);
+      let sumSquares = 0;
+      for (let i = 0; i < data.length; i++) {
+        const normalized = (data[i] - 128) / 128;
+        sumSquares += normalized * normalized;
+      }
+      const level = Math.min(1, Math.sqrt(sumSquares / data.length) * 4); // amplified for visibility
+
+      ctx!.clearRect(0, 0, width, height);
+      ctx!.fillStyle = "rgba(255,255,255,0.08)";
+      ctx!.fillRect(0, 0, width, height);
+      ctx!.fillStyle = primary;
+      ctx!.fillRect(0, 0, width * level, height);
+
+      rafId = requestAnimationFrame(draw);
+    }
+
+    rafId = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(rafId);
+  }, [analyser]);
+
+  return <canvas ref={canvasRef} width={140} height={6} className="rounded-full" />;
+}
+
 /**
  * Operator-facing chat log for the CORA live agent (design.md Live AI panel).
  * A real running conversation, not a single in-flight card — every turn
@@ -93,9 +142,6 @@ export function LiveAiPanel({
   const send = useCoraStore((s) => s.send);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, generationStatus]);
 
   // Rebuilds the chat log from Mastra's own conversation memory on mount —
   // no separate history store exists (see /api/live-ai/history). Loaded
@@ -242,9 +288,11 @@ export function LiveAiPanel({
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [micAnalyser, setMicAnalyser] = useState<AnalyserNode | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+  const micAudioContextRef = useRef<AudioContext | null>(null);
 
   const refreshAudioDevices = useCallback(async () => {
     try {
@@ -258,12 +306,32 @@ export function LiveAiPanel({
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of real external browser state on mount, not derived from props/state
     void refreshAudioDevices();
+    try {
+      const stored = localStorage.getItem(MIC_DEVICE_STORAGE_KEY);
+      if (stored) setSelectedDeviceId(stored);
+    } catch {
+      // Storage unavailable (private browsing, etc.) — just falls back to "Default microphone".
+    }
   }, [refreshAudioDevices]);
+
+  const handleSelectDevice = useCallback((deviceId: string) => {
+    setSelectedDeviceId(deviceId);
+    try {
+      localStorage.setItem(MIC_DEVICE_STORAGE_KEY, deviceId);
+    } catch {
+      // Not persisted this session — the picker still works, just won't remember next time.
+    }
+  }, []);
 
   const teardownRecording = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     mediaRecorderRef.current = null;
+    if (micAudioContextRef.current) {
+      void micAudioContextRef.current.close();
+      micAudioContextRef.current = null;
+    }
+    setMicAnalyser(null);
   }, []);
 
   useEffect(() => teardownRecording, [teardownRecording]);
@@ -300,6 +368,17 @@ export function LiveAiPanel({
       });
       streamRef.current = stream;
       void refreshAudioDevices(); // labels are only populated once permission is granted
+      try {
+        const audioCtx = new AudioContext();
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        micAudioContextRef.current = audioCtx;
+        setMicAnalyser(analyser);
+      } catch {
+        // Level meter is cosmetic only — recording still works without it.
+      }
       recordedChunksRef.current = [];
       const recorder = new MediaRecorder(stream);
       recorder.ondataavailable = (e) => {
@@ -327,6 +406,10 @@ export function LiveAiPanel({
     setIsRecording(false);
     sendStop();
   }, [teardownRecording, transcribeAndAsk, sendStop]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages, generationStatus, isRecording, isTranscribing]);
 
   const handleMicClick = useCallback(() => {
     if (isTranscribing) return;
@@ -541,6 +624,18 @@ export function LiveAiPanel({
           </div>
         )}
 
+        {isRecording && (
+          <div className="flex justify-end">
+            <div
+              className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted"
+              style={{ background: "rgba(var(--color-primary-rgb), 0.08)" }}
+            >
+              <span>🎙 Listening…</span>
+              <MicLevelMeter analyser={micAnalyser} />
+            </div>
+          </div>
+        )}
+
         {isTranscribing && (
           <div className="flex justify-end">
             <div
@@ -562,7 +657,7 @@ export function LiveAiPanel({
       {mode === "conversational" && (
         <select
           value={selectedDeviceId}
-          onChange={(e) => setSelectedDeviceId(e.target.value)}
+          onChange={(e) => handleSelectDevice(e.target.value)}
           disabled={isRecording}
           className="shrink-0 rounded border border-white/10 bg-white/[0.02] p-1.5 text-[10px] text-muted disabled:opacity-50"
         >

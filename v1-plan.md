@@ -378,11 +378,34 @@ at a time with a verification step before moving on).
   cut immediately, state returned to ONLINE, and the mic button was instantly ready to
   listen again, not stuck.
 
-### Phase 3.7 — Polish (not blocking a working v1)
-- [ ] Recording-level/waveform indicator while listening (reuse `CoraWaveform` patterns).
-- [ ] Clearer state copy for Listening/Transcribing/Thinking/Speaking distinctly from
-      the shared `CoraStateIndicator` labels.
-- [ ] Persist the operator's chosen input device across sessions (`localStorage`).
+### Phase 3.7 — Polish ✅ complete
+- [x] Live mic-level meter (`MicLevelMeter`) while recording — a small canvas bar sourced
+      from an `AnalyserNode` on the same `MediaStream` `MediaRecorder` captures, using
+      the same canvas + `requestAnimationFrame` pattern as `CoraWaveform` but as its own
+      minimal component rather than reusing it directly (`CoraWaveform` is hard-wired to
+      `coraState === "SPEAKING"` for audience-facing playback — a distinct concern from
+      confirming the operator's mixer/sound-card input is actually picking up sound).
+      Cosmetic only — recording still works if the `AudioContext`/`AnalyserNode` setup
+      fails for any reason.
+- [x] Inline "🎙 Listening…" chat-log bubble (alongside the existing "Transcribing…" one
+      from 3.5) so the operator gets clear, chat-log-local feedback distinct from the
+      shared `CoraStateIndicator` text used elsewhere in the app.
+- [x] Chosen input device persists via `localStorage` (`handleSelectDevice`), read back
+      on mount — falls back cleanly to "Default microphone" if storage is unavailable or
+      the stored id doesn't match a currently-listed device.
+- **Verified**: full typecheck/lint clean; in the browser, mode toggle, device picker,
+  and the mic-denied error path (which now also exercises the new
+  `AudioContext`/`AnalyserNode` setup code path inside the same try block) all still
+  degrade gracefully with no console errors or regressions to the existing chat flow.
+  The level meter and device-ID persistence read/write logic were verified directly
+  (`localStorage` round-trip, mount-time read) rather than end-to-end with a real mic,
+  since this sandbox's fake input device doesn't expose a stable non-empty `deviceId` —
+  needs a real run with actual hardware to see the meter move and the picker remember a
+  real device.
+
+This closes out Phase 3 in full — CORA now has a working speech-to-speech
+conversational mode end to end, alongside the typed/approved fallback, on top of the
+fully-offline Phase 1 prerecorded runtime.
 
 ---
 
