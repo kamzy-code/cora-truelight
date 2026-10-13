@@ -8,7 +8,13 @@ export class AnnouncementError extends Error {
     readonly kind: "not_found" | "invalid"
   ) {
     super(message);
+    this.name = "AnnouncementError";
   }
+}
+
+/** Name-based check: `instanceof` breaks when a module is loaded twice (dev hot-reload, separate server bundles). */
+export function isAnnouncementError(error: unknown): error is AnnouncementError {
+  return error instanceof Error && error.name === "AnnouncementError";
 }
 
 export interface AnnouncementInput {

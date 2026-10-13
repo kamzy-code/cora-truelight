@@ -8,6 +8,8 @@ import { MongoManifestStore } from "@/src/knowledge/adapters/MongoManifestStore"
 import { RecursiveChunker } from "@/src/knowledge/adapters/RecursiveChunker";
 import { IngestionPipeline } from "@/src/knowledge/IngestionPipeline";
 import { KnowledgeRetriever } from "@/src/knowledge/KnowledgeRetriever";
+import { GithubDispatchTrigger, LocalSyncTrigger, UnavailableSyncTrigger, type SyncTrigger } from "@/src/knowledge/sync/SyncTrigger";
+import { buildSources } from "@/src/knowledge/sources/factory";
 import type { Embedder, ManifestStore, VectorIndex } from "@/src/knowledge/types";
 import { KNOWLEDGE_BASE_INDEX, knowledgeVectorStore } from "@/src/mastra/vectorStore";
 
@@ -16,6 +18,7 @@ export interface Knowledge {
   index: VectorIndex;
   manifest: ManifestStore;
   retriever: KnowledgeRetriever;
+  syncTrigger: SyncTrigger;
   createPipeline(log?: (message: string) => void): IngestionPipeline;
 }
 
@@ -23,6 +26,14 @@ function buildManifest(): ManifestStore {
   return process.env.INGEST_MANIFEST === "mongo"
     ? new MongoManifestStore(getDb)
     : new FileManifestStore(process.env.INGEST_MANIFEST_PATH ?? join(process.cwd(), ".cora", "ingest-manifest.json"));
+}
+
+/** CI dispatch when configured (serverless); in-process when a website checkout is present (VPS/laptop); otherwise unavailable. */
+function buildSyncTrigger(createPipeline: () => IngestionPipeline): SyncTrigger {
+  const { SYNC_GITHUB_REPO: repo, SYNC_GITHUB_TOKEN: token, WEBSITE_REPO_PATH: repoPath } = process.env;
+  if (repo && token) return new GithubDispatchTrigger(repo, token);
+  if (repoPath) return new LocalSyncTrigger(createPipeline, () => buildSources());
+  return new UnavailableSyncTrigger();
 }
 
 /**
@@ -40,13 +51,9 @@ function build(): Knowledge {
     topK: intEnv("KB_TOP_K", 5),
     reviewedBoost: 0.05,
   });
-  return {
-    embedder,
-    index,
-    manifest,
-    retriever,
-    createPipeline: (log) => new IngestionPipeline({ chunker: new RecursiveChunker(), embedder, index, manifest, log }),
-  };
+  const createPipeline = (log?: (message: string) => void) =>
+    new IngestionPipeline({ chunker: new RecursiveChunker(), embedder, index, manifest, log });
+  return { embedder, index, manifest, retriever, syncTrigger: buildSyncTrigger(createPipeline), createPipeline };
 }
 
 declare global {

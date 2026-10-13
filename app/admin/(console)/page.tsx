@@ -1,24 +1,67 @@
 import Link from "next/link";
+import { getAnnouncements } from "@/src/announcements/container";
+import { selectActive } from "@/src/announcements/types";
+import { Badge, Card, formatWhen, PageHeading } from "@/src/components/admin/ui";
+import { getKnowledgeStatus } from "@/src/knowledge/status";
+import { getContainer } from "@/src/server/container";
+import { safely } from "@/src/server/auth/pageGuard";
 
-const CARDS = [
-  { href: "/admin/knowledge", title: "Knowledge", body: "What CORA knows: sources, sync status, and re-syncing from the website." },
-  { href: "/admin/announcements", title: "Announcements", body: "Time-sensitive notices (schedule changes, room moves) that override older information." },
-  { href: "/admin/reports", title: "Reports", body: "Answers visitors flagged as wrong, to review and correct at the source." },
-];
+export default async function AdminHome() {
+  const { budget, feedbackStore } = getContainer();
+  const { service, audit } = getAnnouncements();
 
-export default function AdminHome() {
+  const [status, knowledge, announcements, reports, activity] = await Promise.all([
+    safely(() => budget.status(), { tier: "offline" as const, voiceAvailable: false }),
+    getKnowledgeStatus(),
+    safely(() => service.list(), null),
+    safely(() => feedbackStore.list(100), null),
+    safely(() => audit.recent(8), null),
+  ]);
+  const live = announcements ? selectActive(announcements, new Date()).length : null;
+  const newReports = reports ? reports.filter((r) => r.status === "new").length : null;
+
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      {CARDS.map((card) => (
-        <Link
-          key={card.href}
-          href={card.href}
-          className="rounded-2xl border border-white/10 p-5 transition-colors hover:border-primary/60"
-        >
-          <h2 className="font-medium">{card.title}</h2>
-          <p className="mt-1 text-sm text-muted">{card.body}</p>
-        </Link>
-      ))}
+    <div className="flex flex-col gap-4">
+      <PageHeading title="Overview">What CORA is doing right now.</PageHeading>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card title="Service">
+          <Badge tone={status.tier === "full" ? "good" : status.tier === "text_only" ? "warn" : "bad"}>
+            {status.tier === "full" ? "Full" : status.tier === "text_only" ? "Text only" : "Offline"}
+          </Badge>
+          <p className="mt-2 text-xs text-muted">Voice {status.voiceAvailable ? "available" : "off"}</p>
+        </Card>
+        <Card title="Knowledge">
+          <p className="text-2xl font-semibold">{knowledge.totalDocuments}</p>
+          <p className="text-xs text-muted">documents · last sync {formatWhen(knowledge.lastRun?.finishedAt)}</p>
+        </Card>
+        <Card title="Live announcements">
+          <p className="text-2xl font-semibold">{live ?? "—"}</p>
+          <Link href="/admin/announcements" className="text-xs text-primary">Manage</Link>
+        </Card>
+        <Card title="Reports to review">
+          <p className="text-2xl font-semibold">{newReports ?? "—"}</p>
+          <Link href="/admin/reports" className="text-xs text-primary">Review</Link>
+        </Card>
+      </div>
+
+      <Card title="Recent activity">
+        {activity === null ? (
+          <p className="text-sm text-muted">Activity is unavailable (database unreachable).</p>
+        ) : activity.length === 0 ? (
+          <p className="text-sm text-muted">Nothing yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-2 text-sm">
+            {activity.map((a, i) => (
+              <li key={i} className="flex flex-wrap gap-x-3 text-muted">
+                <span className="font-mono text-xs">{formatWhen(a.at)}</span>
+                <span className="text-text">{a.actor}</span>
+                <span>{a.action.replace(".", " → ")}</span>
+                <span className="truncate">{a.summary}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 }

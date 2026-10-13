@@ -531,8 +531,10 @@ local stack; the cloud data-layer move is isolated in 4.4.
   - Known gaps, by design: no rate limiting yet (4.3); the KB still holds only the
     UPSCALE doc so Truelight questions get "I'm not sure" until 4.5; small layout shift
     while history/voice config load.
-- [ ] **4.2 De-hardcode persona & config** — org/persona name, welcome text, voice id,
-  agent instructions, sources moved into config; remove UPSCALE/WCC literals from code.
+- [x] **4.2 De-hardcode persona & config** ✅ — both agents build their system prompt from pure,
+  tested functions (`mastra/instructions.ts`) using `config/cora.ts` (org, timezone, event
+  name from `CORA_EVENT_NAME`); no UPSCALE/WCC literals remain in code. Instructions are
+  dynamic per request: today's date (Africa/Lagos) + live announcements.
 - [x] **4.3 Guardrails & budget** ✅ — built, unit-tested (31 tests) and verified live.
   - Ports & adapters under `src/server/`: `CounterStore` (Memory / Upstash REST),
     `FixedWindowRateLimiter`, `ServiceBudget` (tiers full → text_only → offline from daily
@@ -558,32 +560,54 @@ local stack; the cloud data-layer move is isolated in 4.4.
     "no information" signal) and regression-tested once the real knowledge base exists.
 - [ ] **4.4 Cloud data layer** — Atlas vector store, Mastra memory on Mongo, hosted
   embeddings (re-embed KB), Redis for limits. Keep the vector store behind an interface.
-- [ ] **4.5 Website ingestion** — inspect the site repo; build extractor producing
-  per-route documents with metadata; idempotent upsert + removal of stale chunks; trigger
-  on site deploys (CI/webhook) plus manual "Sync now".
-- [~] **4.6 Admin** — auth + protection ✅ done and verified; admin content pages in progress.
-  - `src/server/auth/`: permissions (role → permission table; endpoints check permissions,
-    never roles), allowlist (`ADMIN_ALLOWLIST=email:role`), signed sessions (`jose`, HS256,
-    8h, httpOnly, `__Host-` in production), `authorize()` for handlers (+ Origin/CSRF check on
-    mutations), Google OIDC helpers (PKCE S256 + state + nonce, ID-token verification against
-    Google's JWKS, verified-email requirement), scrypt passcode for the offline event laptop,
-    login throttling (5 / 10 min / IP), view-only **display link** (signed token → cookie that
-    unlocks only `/display` + `GET /api/library`).
-  - `proxy.ts` (root — `app/` is not under `src/`) redirects/401s early; every protected
-    handler *also* calls `authorize()` (13 handlers across conversations, responses,
-    library, audio-files, live-ai) so the proxy is never the sole control.
-  - `/admin/login`, protected `/admin` shell (re-checks the session itself), event-tools page
-    with the display-link generator.
-  - Verified live with curl: signed-out → 307/401 on every protected page/API; wrong
-    passcode 401; right passcode 200 with httpOnly cookie; cross-origin POST 403; display
-    cookie opens `/display` + `GET /api/library` only (operator/admin/audio-files/writes
-    denied); forged display token ignored; brute force → 429; logout invalidates. 14 unit
-    tests incl. ID-token verification against a locally generated key.
-  - Bugs caught while testing: proxy must live at the repo root; Next expands `$VAR` in env
-    files (passcode hash delimiter changed to `:`); `safeNext` allowed `..` segments.
-  - Not verified: a real Google sign-in (needs OAuth client credentials) — only its pure
-    pieces are tested. Session lifetime is 8h with no sliding refresh: sign in before an event.
-  - Remaining in 4.6: knowledge sources/sync page, announcements, reports pages.
+- [x] **4.5 Knowledge layer & website ingestion** ✅ — verified on the real site and model.
+  - `src/knowledge/`: ports (source, chunker, embedder, vector index, manifest) + adapters;
+    `IngestionPipeline` is incremental (content hash incl. chunker/embedder identity),
+    removes vanished docs, isolates per-document failures, and **never deletes a source's data
+    when that source fails to read**. 9 pipeline tests with in-memory fakes.
+  - `WebsiteRepoSource` reads the website *code*: route→page→component graph from `App.jsx`,
+    JSX/data text extraction via the TypeScript AST (no new dependency; filters class names,
+    CSS, form plumbing, UI errors), 722 sermons from the Telegram archive, citation URLs per
+    route. A strict allow-list means `.env`, `Code.gs`, session files etc. are never opened
+    (tested with planted secrets).
+  - Reviewed knowledge (`knowledge/reviewed/wcc-2026.md`, the confirmed facts) is tagged
+    `reviewed` and outranks extracted text (retrieval boost); `data/` uploads still work.
+  - Real run: 739 documents / 841 passages (15 pages, 722 sermons, reviewed + uploaded);
+    incremental re-run = 739 unchanged in 8 s.
+  - **Retrieval gating** (fixes the hallucination found in 4.3): measured scores — relevant
+    questions 0.64–0.82, irrelevant 0.50–0.59 — so `KB_MIN_SCORE=0.62`; below it the tool
+    returns an explicit "nothing relevant, don't guess" signal. `npm run eval:chat` (live,
+    8 cases) passes 8/8: correct WCC times, venue, maps link, honest about unconfirmed
+    speakers/fees, answers general questions, resists prompt injection.
+  - Announcements (`src/announcements/`): store port (Mongo/memory), service (publication
+    time + author, expiry validation, audit trail), caching reader that serves stale data
+    if Mongo is down. Verified end-to-end: publishing changed CORA's answer for day 1 only
+    (day 2 correctly unchanged); archiving reverted it.
+  - Knowledge sync: `npm run knowledge:sync [-- --rebuild]`, plus admin "Sync now" through a
+    `SyncTrigger` port (local in-process / GitHub `repository_dispatch` / unavailable).
+  - Findings along the way: model followed tool output over system-prompt announcements
+    until the prompt was restructured (announcements next to the rules + an explicit
+    "check them first, even if worded differently" step); `instanceof` is unreliable across
+    reloaded modules (name-based checks used); dev hot-reload keeps stale `globalThis`
+    singletons (restart after editing service classes).
+  - Not verified: ingestion triggered through GitHub dispatch (mocked only); the `$VAR`-style
+    env-expansion gotcha is documented in `auth/passcode.ts`.
+- [x] **4.6 Admin** ✅ — auth, protection and content pages.
+  - `src/server/auth/`: permission table (admin/editor), signed JWT sessions (`jose`, 8 h,
+    httpOnly, `__Host-` in production), Google OIDC helpers (PKCE, state, nonce, JWKS-verified
+    ID token, email allowlist), scrypt passcode sign-in for the offline event laptop, login
+    throttling, view-only **display link**, `authorize()` with Origin/CSRF checks.
+  - Root `proxy.ts` redirects/401s early; **every** protected handler (13 existing + all new
+    admin APIs) also calls `authorize()`; admin pages re-check permissions themselves.
+  - Admin UI: overview (service tier, knowledge, live announcements, reports, recent
+    activity), knowledge status + sync, announcements (draft/publish/archive/expiry),
+    reports queue, event tools (operator/display + display-link generator).
+  - Verified live with curl (signed out → 307/401 everywhere; passcode 401/200; CSRF 403;
+    display cookie opens `/display` + `GET /api/library` only; brute force → 429; logout
+    invalidates; admin APIs/pages work signed in). 96 unit tests overall.
+  - Not verified: real Google sign-in (needs OAuth credentials); admin pages were checked by
+    rendered-HTML assertions rather than in the browser pane (it can't sign in without typing
+    the passcode). Session is 8 h with no sliding refresh — sign in before an event.
 - [ ] **4.7 Deploy** — Vercel project, env/secrets, Atlas + Upstash provisioning,
   monitoring/logging (no secrets or PII), operator runbook, rollback plan.
 - [ ] **4.8 Enable public voice** — after ElevenLabs upgrade: verify plan limits, set

@@ -92,3 +92,26 @@ export const updateResponseSchema = z
   })
   .partial()
   .refine((data) => Object.keys(data).length > 0, { message: "No fields to update" });
+
+const isoDate = z
+  .string()
+  .refine((v) => !Number.isNaN(Date.parse(v)), "Please enter a valid date and time.");
+
+export const announcementCreateSchema = z.object({
+  title: z.string().trim().min(1, "A title is required.").max(120),
+  body: z.string().trim().min(1, "Please write the announcement.").max(1000),
+  expiresAt: isoDate.nullable().optional(),
+  publish: z.boolean().optional(),
+});
+
+/** Either edit the content, or change the status (publish / archive) — not both in one call. */
+export const announcementUpdateSchema = z.union([
+  z.object({
+    title: z.string().trim().min(1).max(120),
+    body: z.string().trim().min(1).max(1000),
+    expiresAt: isoDate.nullable().optional(),
+  }),
+  z.object({ status: z.enum(["draft", "published", "archived"]) }),
+]);
+
+export const reportStatusSchema = z.object({ status: z.enum(["new", "reviewed"]) });

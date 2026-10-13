@@ -90,7 +90,8 @@ export class IngestionPipeline {
           chunkCount,
           updatedAt: this.now().toISOString(),
         };
-        existing ? counts.updated++ : counts.added++;
+        if (existing) counts.updated++;
+        else counts.added++;
       } catch (error) {
         counts.failed++;
         errors.push({ scope: doc.id, message: errorMessage(error) });
@@ -133,7 +134,7 @@ export class IngestionPipeline {
   }
 
   private async indexDocument(doc: SourceDocument, hash: string, previousChunkCount: number): Promise<number> {
-    const { chunker, embedder, index } = this.deps;
+    const { chunker, index } = this.deps;
     const pieces = (await chunker.chunk(doc.text)).filter((p) => p.trim().length > 0);
     if (pieces.length === 0) throw new Error("document has no extractable text");
 
