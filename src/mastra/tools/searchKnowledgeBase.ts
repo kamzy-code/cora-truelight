@@ -12,3 +12,13 @@ export const searchKnowledgeBaseTool = createVectorQueryTool({
   indexName: KNOWLEDGE_BASE_INDEX,
   model: fastembed,
 });
+
+/** Same index as above, described for the public Truelight-wide assistant rather than the UPSCALE stage host. */
+export const searchTruelightKnowledgeTool = createVectorQueryTool({
+  id: "search_knowledge_base",
+  description:
+    "Search the Truelight Glory House knowledge base (about the church, ministries, events, programmes, speakers, schedules, logistics) for information relevant to the question. Use this whenever the question could relate to the church or its events; skip it for general-knowledge questions unrelated to Truelight.",
+  vectorStore: knowledgeVectorStore,
+  indexName: KNOWLEDGE_BASE_INDEX,
+  model: fastembed,
+});

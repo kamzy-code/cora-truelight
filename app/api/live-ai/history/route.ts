@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { liveAiMemory } from "@/src/mastra/memory";
 import { LIVE_AI_THREAD, LIVE_AI_RESOURCE } from "@/src/mastra/agent";
+import { toChatMessages } from "@/src/lib/publicChat";
 
 /**
  * Rebuilds the operator's chat log from Mastra's own conversation memory —
@@ -13,24 +14,7 @@ export async function GET() {
   try {
     const { messages } = await liveAiMemory.recall({ threadId: LIVE_AI_THREAD, resourceId: LIVE_AI_RESOURCE });
 
-    const chat = messages
-      .filter((m) => m.role === "user" || m.role === "assistant")
-      .map((m) => {
-        const flatText = m.content.content;
-        const text =
-          typeof flatText === "string" && flatText.length > 0
-            ? flatText
-            : m.content.parts
-                .filter((p): p is { type: "text"; text: string } => p.type === "text")
-                .map((p) => p.text)
-                .join("");
-        return {
-          role: m.role as "user" | "assistant",
-          text,
-          createdAt: m.createdAt instanceof Date ? m.createdAt.toISOString() : String(m.createdAt),
-        };
-      })
-      .filter((m) => m.text.length > 0);
+    const chat = toChatMessages(messages);
 
     return NextResponse.json({ messages: chat });
   } catch (error) {

@@ -430,3 +430,155 @@ fully-offline Phase 1 prerecorded runtime.
   needs the correct system input *device* selected; getting CORA's output back through
   the PA is a laptop-audio-routing question for the event's AV setup, not something built
   here.
+
+---
+
+## 8. Phase 4 — CORA as a public, scalable AI assistant
+
+Context: the Truelight Glory House product brief (`CORA_Product_Description_for_Claude_Code.docx`)
+reframes CORA from a UPSCALE stage tool into one reusable companion for the ministry; events
+(WCC 2026, Nov 11–15, is the first) are configuration, not a separate product. Phases 1–3 are
+kept intact and become the **admin/event** surface.
+
+### 8.1 Locked decisions
+
+| # | Decision | Choice |
+|---|---|---|
+| 1 | Main product | Public conversational AI: text, TTS, and speech-to-speech (what Phase 3 built). No per-answer approval — safety comes from grounding + rate limits. |
+| 2 | Prerecorded / operator / display | Admin-only, event-only. Behind admin auth. Runs on the event laptop against local Mongo (offline-first guarantee preserved). |
+| 3 | Source of truth for facts | The vector knowledge base (no separate structured event tables). Freshness handled via metadata (`sourceUrl`, `fetchedAt`, `contentHash`), dated/expiring announcements, and re-sync. |
+| 4 | Website ingestion | **From the website's code repo**, not a headless crawler. truelightgloryhouse.com is a client-rendered Vite/React SPA with its content hardcoded in JS (no CMS, sitemap or API) — the HTTP response is an empty shell. Exact extraction method (AST text extraction vs. a `content.json` exported by the site) chosen after inspecting the repo. |
+| 5 | Hosting | Vercel + managed services. Ingestion runs as a separate job (not in a serverless function). |
+| 6 | Data layer on Vercel | MongoDB Atlas (Vector Search + Mastra memory + app data), hosted embeddings API replacing local fastembed, Upstash Redis for rate limits/usage counters. Mastra Mongo packages need a compatibility check first. |
+| 7 | Visitor accounts | None. Anonymous signed httpOnly cookie → per-visitor thread. Optional sign-in is a later, opt-in feature. |
+| 8 | Admin auth | Google sign-in restricted to an email allowlist; server-side checks on every protected route. |
+| 9 | Bot / abuse protection | Cloudflare Turnstile + per-cookie and per-IP rate limits. |
+| 10 | Voice for public users | Architecturally open to everyone, but **feature-flagged OFF** until ElevenLabs is upgraded (see 8.2). Public launches text-first. |
+
+### 8.2 Budget reality (drives the design)
+
+- **ElevenLabs is on the free plan** (to be upgraded to Pro later). Free credits are tiny —
+  on the order of a few dozen spoken answers per month total, shared with TTS *and* Scribe
+  STT, and the same pool the on-stage event mode draws from. Free-tier terms (commercial
+  use, voice cloning availability, concurrency) must be verified against the account.
+  → Public voice stays behind a flag; a global credit counter protects the event reserve.
+- **OpenRouter has no paid budget.** Free (`:free`) models have hard daily request caps and
+  uneven tool-calling support; a small one-time credit purchase unlocks far higher limits and
+  a small paid model (e.g. gpt-4o-mini) costs a fraction of a cent per answer. The model is
+  an env var (`LIVE_AI_MODEL`), so this is a config decision, not a code one.
+  → The app must tolerate model rate-limit errors gracefully (friendly message, fallback).
+- **Degradation tiers**, enforced by a global usage counter: (A) text + voice → (B) text only
+  (voice flag off, or credit cap reached) → (C) static fallback page with official contacts
+  and links when the AI is unavailable or over budget.
+
+### 8.3 Rate limiting & abuse (first-class requirement)
+
+- Per visitor (cookie) **and** per IP: ~15 messages / 10 min, ~100 / day, 1 request in flight.
+- Voice endpoints stricter: recordings ≤ 30 s, input ≤ 500 chars, answers capped (~4 sentences)
+  to bound TTS cost.
+- Turnstile verified before the first message; Redis-backed (works on serverless).
+- Global daily/monthly caps with automatic tier downgrade (8.2).
+- Friendly `429` responses with `Retry-After`; never raw errors.
+- Prompt-injection posture: retrieved/imported text is data, never instructions; the agent
+  states uncertainty and points to official contacts instead of guessing.
+- Chat text retained for a limited period only (retention TBD, default 30 days); audio is
+  never stored (Phase 3.2 guarantee carries over). Privacy notice on the public page.
+
+### 8.4 Target shape
+
+```
+Public visitor (/)                          Admin (login)
+  chat UI (text + mic + TTS playback)         /admin   knowledge sources, sync status,
+        │  anonymous cookie → thread id               announcements
+        ▼                                             /operator, /display (events)
+  /api/chat/* ── rate limit + Turnstile ──▶ Mastra agent ──▶ KB search (Atlas vector)
+        │            usage/budget counter        │                 ▲
+        ▼                                         ▼                 │
+  /api/chat/speak, /transcribe (flagged)    LLM (OpenRouter)   ingestion job
+        ElevenLabs                                              (site repo + uploads
+                                                                 + announcements)
+```
+
+`/api/live-ai/*` stays for the operator (human-in-loop) flow; the public app gets its own
+`/api/chat/*` so the two trust levels never share a route.
+
+### 8.5 Phases & tasks
+
+Each phase is built and verified before the next, as in Phase 3. 4.1–4.3 run on the current
+local stack; the cloud data-layer move is isolated in 4.4.
+
+- [x] **4.1 Public chat at `/`** ✅ — built and verified.
+  - Shared chat UI extracted from `LiveAiPanel` into `src/components/chat/` (`ChatBubble`,
+    `ChatComposer`, `MicLevelMeter`, `icons`, and the `useMicCapture` hook); the operator
+    panel now uses them too (regression-checked: typed flow, Approve/Regenerate/Reject,
+    mode toggle, device picker).
+  - `/` is now the public chat (`PublicChat` + `usePublicChat`): own thread per visitor,
+    local audio playback (no BroadcastChannel/coraStore), click-to-toggle mic that morphs
+    into a kill switch, per-message "Listen", "Voice replies" toggle. A spoken question
+    gets a spoken answer; a typed question is only spoken if voice replies are on.
+  - `/api/chat/{ask,history,speak,transcribe,config}`. Visitor identity = HMAC-signed
+    httpOnly cookie (`lib/visitor.ts`); thread/resource ids derive only from it. `speak`
+    only voices text carrying a server-issued, visitor-bound token — it is not a free TTS
+    endpoint. Voice is gated by `PUBLIC_VOICE_ENABLED` (server-side; 503 when off).
+  - New `coraPublicAgent` (grounded, "never guess", injection-aware, pastoral/medical
+    redirect) + `src/config/cora.ts` (identity/copy; grows in 4.2).
+  - Verified: per-visitor memory + isolation, forged cookie → fresh visitor, token
+    checks (missing/forged/cross-visitor all rejected), input caps, history after refresh,
+    TTS playback end-to-end, kill switch mid-speech and mid-thinking (no spurious error,
+    no late reply), mobile layout, `tsc`/`eslint`/`next build` clean.
+  - **Not verified here (needs a real mic):** live recording → Scribe on the public page
+    (same capture hook as the operator's; round-trip already proven in Phase 3.5).
+  - Known gaps, by design: no rate limiting yet (4.3); the KB still holds only the
+    UPSCALE doc so Truelight questions get "I'm not sure" until 4.5; small layout shift
+    while history/voice config load.
+- [ ] **4.2 De-hardcode persona & config** — org/persona name, welcome text, voice id,
+  agent instructions, sources moved into config; remove UPSCALE/WCC literals from code.
+- [ ] **4.3 Guardrails & budget** — rate limiting, Turnstile, usage counter, voice feature
+  flag, degradation tiers, fallback page, "report a wrong answer" link.
+- [ ] **4.4 Cloud data layer** — Atlas vector store, Mastra memory on Mongo, hosted
+  embeddings (re-embed KB), Redis for limits. Keep the vector store behind an interface.
+- [ ] **4.5 Website ingestion** — inspect the site repo; build extractor producing
+  per-route documents with metadata; idempotent upsert + removal of stale chunks; trigger
+  on site deploys (CI/webhook) plus manual "Sync now".
+- [ ] **4.6 Admin** — Google sign-in + allowlist, protect `/operator`, `/display`
+  (device token for the projector/OBS), knowledge-source management, sync status/errors,
+  announcements (dated, expiring, embedded immediately).
+- [ ] **4.7 Deploy** — Vercel project, env/secrets, Atlas + Upstash provisioning,
+  monitoring/logging (no secrets or PII), operator runbook, rollback plan.
+- [ ] **4.8 Enable public voice** — after ElevenLabs upgrade: verify plan limits, set
+  credit caps with an event reserve, flip the flag, load-test concurrency.
+
+### 8.6 Open items
+
+- Path/URL of the Truelight website repo (needed for 4.5).
+- Verified facts the KB must carry before launch: venue address/map pin, dates and times,
+  speakers, official links and contacts — someone at Truelight must confirm these; CORA must
+  not present unverified details as fact.
+- Named content owner / reviewer / publisher during WCC.
+- Privacy notice wording and chat-retention period.
+- OpenRouter credit purchase (or accepted free-model limits) and ElevenLabs upgrade timing.
+
+### 8.7 Findings from inspecting the website repo (truelight-glory-house)
+
+- Stack: Vite + React 19 + React Router, 8 routes (`/`, `/about`, `/contact`, `/units`,
+  `/sermons`, `/events`, `/wcc`, `/support`), ~6k lines, deployed on Vercel. No CMS.
+- Content lives in: `src/components/data.js` (mission/vision/values, history, pastor bio,
+  contact), JSX text and inline arrays in `src/pages/*.jsx` (events list in `Event.jsx`),
+  and `public/telegram-messages/audio_messages.json` (722 sermon entries: title text +
+  `t.me` link, produced by `telegram-scrapper.js`).
+- **Ingestion implication (4.5):** extract JSX text/literals per route via a Babel/TS AST
+  walk, import `data.js` directly, and chunk the sermon JSON (title/focus/speaker/date +
+  link as metadata). Output is generated documents, never edited by hand.
+- **Fact conflict — resolved by the owner (2026-10-13):** the website's `Event.jsx` lists
+  WCC sessions as 8:00 AM–12:00 PM / 5:00 PM–9:00 PM at "Main Auditorium"; the product brief
+  says 9:00 AM / 5:00 PM at Foret Event Center, Owerri. **The brief is correct for WCC 2026**
+  (Nov 11–15, 2026). The website entry is outdated and should be corrected in the site repo;
+  until then the WCC facts live in a reviewed CORA knowledge document that takes precedence
+  over the extracted `Event.jsx` text (KB docs carry a `priority`/`reviewed` flag so the
+  agent prefers reviewed sources when they disagree). Still to verify with Truelight: exact
+  map pin and official contact details.
+- **Security issues found in that repo (not CORA's code; reported to the owner):** a
+  Telegram login session file tracked in git and served publicly from `public/`, Telegram
+  API credentials and an Apps Script admin password hardcoded in tracked files, in a repo
+  that is public on GitHub. CORA must never ingest or copy these; the extractor will
+  allow-list source paths (pages, `data.js`, sermon JSON) and skip everything else.

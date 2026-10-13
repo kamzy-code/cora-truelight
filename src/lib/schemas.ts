@@ -51,6 +51,20 @@ export const liveAiAskSchema = z.object({
   question: z.string().trim().min(1),
 });
 
+/** Public-chat inputs are length-capped here, ahead of the real rate limiting added in Phase 4.3, so a single request can never be arbitrarily expensive. */
+export const chatAskSchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(1, "Please type a question.")
+    .max(500, "Please keep your question under 500 characters."),
+});
+
+export const chatSpeakSchema = z.object({
+  text: z.string().trim().min(1).max(1500),
+  token: z.string().min(1),
+});
+
 export const liveAiSpeakSchema = z.object({
   text: z.string().trim().min(1),
 });

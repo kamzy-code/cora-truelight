@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { coraConfig } from "@/src/config/cora";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -13,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CORA — UPSCALE 2026",
-  description: "CORA, the AI event host runtime for UPSCALE 2026.",
+  title: `${coraConfig.assistantName} — ${coraConfig.orgName}`,
+  description: coraConfig.tagline,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
