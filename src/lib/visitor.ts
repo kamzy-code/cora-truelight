@@ -1,32 +1,11 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
+import { isProduction } from "@/src/config/env";
+import { mac, safeEqual, signValue, verifyValue } from "@/src/server/security/signedValue";
+import { visitorSecret } from "@/src/server/security/secrets";
 
 const COOKIE_NAME = "cora_vid";
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 90; // 90 days
-
-function getSecret(): string {
-  const secret = process.env.VISITOR_COOKIE_SECRET;
-  if (secret) return secret;
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("VISITOR_COOKIE_SECRET is not set — required to sign visitor cookies in production.");
-  }
-  return "cora-dev-only-visitor-secret"; // dev convenience only; never reachable in production
-}
-
-function sign(id: string): string {
-  return createHmac("sha256", getSecret()).update(id).digest("base64url");
-}
-
-function verify(value: string | undefined): string | null {
-  if (!value) return null;
-  const dot = value.indexOf(".");
-  if (dot < 1) return null;
-  const id = value.slice(0, dot);
-  const given = Buffer.from(value.slice(dot + 1));
-  const expected = Buffer.from(sign(id));
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-  return id;
-}
 
 export interface Visitor {
   /** Opaque, server-issued id — the only thing a thread/resource id is ever derived from. */
@@ -47,14 +26,14 @@ function toVisitor(id: string): Visitor {
  */
 export async function getOrCreateVisitor(): Promise<Visitor> {
   const store = await cookies();
-  const existing = verify(store.get(COOKIE_NAME)?.value);
+  const existing = verifyValue("visitor", store.get(COOKIE_NAME)?.value, visitorSecret());
   if (existing) return toVisitor(existing);
 
   const id = randomUUID();
-  store.set(COOKIE_NAME, `${id}.${sign(id)}`, {
+  store.set(COOKIE_NAME, signValue("visitor", id, visitorSecret()), {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isProduction(),
     path: "/",
     maxAge: COOKIE_MAX_AGE_SECONDS,
   });
@@ -62,18 +41,15 @@ export async function getOrCreateVisitor(): Promise<Visitor> {
 }
 
 /**
- * Binds a piece of text to the visitor it was generated for. The speak
- * endpoint only voices text carrying a valid token, so it can't be used as a
- * free text-to-speech service for arbitrary strings (ElevenLabs credits are
- * the scarcest resource in the system) — only CORA's own answers to this
- * visitor can be spoken. Stateless: no storage lookup needed to check it.
+ * Binds a piece of text to the visitor it was generated for. The speak and
+ * feedback endpoints only act on text carrying a valid token, so they can't
+ * be used as a free text-to-speech service or a free-text spam channel —
+ * only CORA's own answers to this visitor qualify. Stateless: no lookup.
  */
-export function speechTokenFor(visitor: Visitor, text: string): string {
-  return createHmac("sha256", getSecret()).update(`speech:${visitor.id}\n${text}`).digest("base64url");
+export function answerTokenFor(visitor: Visitor, text: string): string {
+  return mac(`answer:${visitor.id}`, text, visitorSecret());
 }
 
-export function isValidSpeechToken(visitor: Visitor, text: string, token: string): boolean {
-  const expected = Buffer.from(speechTokenFor(visitor, text));
-  const given = Buffer.from(token);
-  return given.length === expected.length && timingSafeEqual(given, expected);
+export function isValidAnswerToken(visitor: Visitor, text: string, token: string): boolean {
+  return safeEqual(answerTokenFor(visitor, text), token);
 }

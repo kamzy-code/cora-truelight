@@ -533,8 +533,29 @@ local stack; the cloud data-layer move is isolated in 4.4.
     while history/voice config load.
 - [ ] **4.2 De-hardcode persona & config** — org/persona name, welcome text, voice id,
   agent instructions, sources moved into config; remove UPSCALE/WCC literals from code.
-- [ ] **4.3 Guardrails & budget** — rate limiting, Turnstile, usage counter, voice feature
-  flag, degradation tiers, fallback page, "report a wrong answer" link.
+- [x] **4.3 Guardrails & budget** ✅ — built, unit-tested (31 tests) and verified live.
+  - Ports & adapters under `src/server/`: `CounterStore` (Memory / Upstash REST),
+    `FixedWindowRateLimiter`, `ServiceBudget` (tiers full → text_only → offline from daily
+    LLM / monthly TTS+STT caps, plus maintenance and voice switches), `BotVerifier`
+    (Turnstile / disabled), signed-value helpers, and one `PublicGuard` that every public
+    route calls (tier → human check → rate limits → spend reservation). Adapters are chosen
+    only in `server/container.ts` (composition root); everything else depends on interfaces.
+  - Limits are tunable via `RATE_<POLICY>="limit/window"` and `BUDGET_*` env vars
+    (`config/limits.ts`). Voice fails closed in production if no bot check is configured.
+  - `/api/chat/verify` (Turnstile → visitor-bound hour-long cookie), `/api/chat/feedback`
+    ("Report a problem", token-bound to real CORA answers, stored in Mongo),
+    `DELETE /api/chat/history` ("Clear" deletes the visitor's server thread).
+  - UI: offline fallback panel with official links, human-check widget, 429/offline/voice
+    codes re-sync the config, report + clear controls. Config call fails open.
+  - Verified live: forged/missing human cookie → 403, real Cloudflare siteverify with their
+    test keys, per-visitor 429 with `Retry-After`, per-IP read limit, maintenance mode →
+    503 OFFLINE + fallback UI, report stored in Mongo.
+  - Not verified: Upstash adapter against a real Redis (unit-tested against a mocked REST
+    API only); a real (non-test) Turnstile challenge.
+  - **Finding to fix in 4.5:** with only the UPSCALE document indexed, CORA answered a WCC
+    schedule question with an invented time instead of saying it wasn't sure. The prompt
+    rule alone is not enough — retrieval must be gated (no relevant result ⇒ explicit
+    "no information" signal) and regression-tested once the real knowledge base exists.
 - [ ] **4.4 Cloud data layer** — Atlas vector store, Mastra memory on Mongo, hosted
   embeddings (re-embed KB), Redis for limits. Keep the vector store behind an interface.
 - [ ] **4.5 Website ingestion** — inspect the site repo; build extractor producing

@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMicCapture } from "@/src/components/chat/useMicCapture";
+import { ApiError, isAbortError, throwIfNotOk } from "@/src/components/public/apiClient";
+import { useAnswerPlayer } from "@/src/components/public/useAnswerPlayer";
+import { usePublicConfig } from "@/src/components/public/usePublicConfig";
 
 export interface PublicMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
-  /** Server-issued proof this text is one of CORA's own answers to this visitor — required to have it spoken (see lib/visitor.ts). */
-  speechToken?: string;
+  /** Server-issued proof this text is one of CORA's own answers to this visitor — required to have it spoken or reported. */
+  answerToken?: string;
 }
 
 type BusyPhase = "idle" | "transcribing" | "thinking" | "preparing" | "speaking";
@@ -16,18 +19,15 @@ export type PublicPhase = BusyPhase | "listening";
 
 const VOICE_REPLIES_KEY = "cora-public-voice-replies";
 const MIC_DEVICE_KEY = "cora-public-mic-device";
-// Zero-length WAV: played once inside a user gesture to unlock programmatic playback (Safari/iOS only allow
-// play() that was started from a gesture; CORA's reply audio arrives seconds later, long after the click).
-const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 
-function isAbortError(err: unknown): boolean {
-  return err instanceof DOMException && err.name === "AbortError";
-}
+/** Codes after which the server's idea of what we may do has changed — re-read the config so the UI follows. */
+const CONFIG_STALE_CODES = new Set(["VERIFICATION_REQUIRED", "OFFLINE", "VOICE_UNAVAILABLE"]);
 
 /**
- * All state for the public chat: the thread, the typed/spoken question flow,
- * and local audio playback. Deliberately independent of the operator/display
- * runtime (coraStore, BroadcastChannel) — here the visitor's own browser is
+ * Orchestrates the public chat: the thread, the typed/spoken question flow
+ * and the kill switch. Capabilities come from usePublicConfig, playback from
+ * useAnswerPlayer, capture from useMicCapture — this hook only sequences them.
+ * Independent of the operator/display runtime: the visitor's own browser is
  * both the microphone and the speaker.
  *
  * Every async flow captures a "run" number; the kill switch (stopAll) bumps
@@ -36,44 +36,40 @@ function isAbortError(err: unknown): boolean {
  * the current turn is done or killed).
  */
 export function usePublicChat() {
+  const { config, refresh: refreshConfig } = usePublicConfig();
+  const player = useAnswerPlayer();
+
   const [messages, setMessages] = useState<PublicMessage[]>([]);
   const [busyPhase, setBusyPhase] = useState<BusyPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [voiceReplies, setVoiceReplies] = useState(false);
+  const [reportedIds, setReportedIds] = useState<ReadonlySet<string>>(new Set());
 
   const runIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const blobUrlRef = useRef<string | null>(null);
-  const unlockedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [configRes, historyRes] = await Promise.all([fetch("/api/chat/config"), fetch("/api/chat/history")]);
-        if (cancelled) return;
-        if (configRes.ok) setVoiceEnabled(Boolean((await configRes.json()).voiceEnabled));
-        if (historyRes.ok) {
-          const body = await historyRes.json();
-          if (!cancelled && Array.isArray(body.messages)) {
-            // Never clobber a turn the visitor already started while this loaded.
-            setMessages((current) =>
-              current.length > 0
-                ? current
-                : (body.messages as { role: "user" | "assistant"; text: string; speechToken?: string }[]).map((m) => ({
-                    id: crypto.randomUUID(),
-                    role: m.role,
-                    text: m.text,
-                    speechToken: m.speechToken,
-                  }))
-            );
-          }
-        }
+        const res = await fetch("/api/chat/history");
+        if (!res.ok || cancelled) return;
+        const body = await res.json();
+        if (cancelled || !Array.isArray(body.messages)) return;
+        // Never clobber a turn the visitor already started while this loaded.
+        setMessages((current) =>
+          current.length > 0
+            ? current
+            : (body.messages as { role: "user" | "assistant"; text: string; answerToken?: string }[]).map((m) => ({
+                id: crypto.randomUUID(),
+                role: m.role,
+                text: m.text,
+                answerToken: m.answerToken,
+              }))
+        );
       } catch {
-        // Best-effort — the chat simply starts empty with voice hidden.
+        // Best-effort — the chat simply starts empty.
       }
     })();
     try {
@@ -87,98 +83,72 @@ export function usePublicChat() {
     };
   }, []);
 
-  const ensureAudio = useCallback((): HTMLAudioElement => {
-    if (!audioRef.current) audioRef.current = new Audio();
-    return audioRef.current;
-  }, []);
+  useEffect(
+    () => () => {
+      runIdRef.current++;
+      abortRef.current?.abort();
+    },
+    []
+  );
 
-  /** Stops playback and frees the blob URL — pause first, then detach the source, then revoke (revoking a URL the element still references can raise a spurious media error). */
-  const releaseAudio = useCallback(() => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.onended = null;
-      audio.onerror = null;
-      audio.pause();
-      audio.removeAttribute("src");
-      audio.load();
-    }
-    if (blobUrlRef.current) {
-      URL.revokeObjectURL(blobUrlRef.current);
-      blobUrlRef.current = null;
-    }
+  const beginRun = useCallback(() => {
+    const run = ++runIdRef.current;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    return { run, signal: controller.signal };
   }, []);
-
-  const unlockAudio = useCallback(() => {
-    if (unlockedRef.current) return;
-    unlockedRef.current = true;
-    const audio = ensureAudio();
-    audio.src = SILENT_WAV;
-    audio.play().catch(() => {
-      unlockedRef.current = false; // try again on the next gesture
-    });
-  }, [ensureAudio]);
 
   const stopAll = useCallback(() => {
     runIdRef.current++;
     abortRef.current?.abort();
     abortRef.current = null;
-    releaseAudio();
+    player.stop();
     setBusyPhase("idle");
-  }, [releaseAudio]);
+  }, [player]);
 
-  useEffect(
-    () => () => {
-      runIdRef.current++;
-      abortRef.current?.abort();
-      releaseAudio();
+  /** Shared catch-path: ignore cancelled runs, surface a friendly message, resync config if the server changed its mind. */
+  const failRun = useCallback(
+    (run: number, err: unknown, fallback: string) => {
+      if (runIdRef.current !== run || isAbortError(err)) return;
+      setError(err instanceof Error ? err.message : fallback);
+      setBusyPhase("idle");
+      if (err instanceof ApiError && err.code && CONFIG_STALE_CODES.has(err.code)) void refreshConfig();
     },
-    [releaseAudio]
+    [refreshConfig]
   );
 
   const speak = useCallback(
     async (message: PublicMessage, run: number, signal: AbortSignal) => {
-      if (!message.speechToken) return;
+      if (!message.answerToken) return;
       setBusyPhase("preparing");
       const res = await fetch("/api/chat/speak", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: message.text, token: message.speechToken }),
+        body: JSON.stringify({ text: message.text, token: message.answerToken }),
         signal,
       });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ?? `Request failed: ${res.status}`);
-      }
+      await throwIfNotOk(res);
       const bytes = await res.arrayBuffer();
       if (runIdRef.current !== run) return;
 
-      releaseAudio();
-      const url = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
-      blobUrlRef.current = url;
-      const audio = ensureAudio();
-      audio.onended = () => {
-        if (runIdRef.current !== run) return;
-        releaseAudio();
-        setBusyPhase("idle");
-      };
-      audio.onerror = () => {
-        if (runIdRef.current !== run) return;
-        releaseAudio();
-        setBusyPhase("idle");
-        setError("Couldn't play the audio. You can still read the answer.");
-      };
-      audio.src = url;
       setBusyPhase("speaking");
-      await audio.play();
+      await player.play(bytes, {
+        onEnded: () => {
+          if (runIdRef.current === run) setBusyPhase("idle");
+        },
+        onError: () => {
+          if (runIdRef.current !== run) return;
+          setBusyPhase("idle");
+          setError("Couldn't play the audio. You can still read the answer.");
+        },
+      });
     },
-    [releaseAudio, ensureAudio]
+    [player]
   );
 
   const sendQuestion = useCallback(
     async (text: string, speakReply: boolean) => {
-      const run = ++runIdRef.current;
-      const controller = new AbortController();
-      abortRef.current = controller;
+      const { run, signal } = beginRun();
       setError(null);
       setDraft("");
       setMessages((m) => [...m, { id: crypto.randomUUID(), role: "user", text }]);
@@ -188,64 +158,53 @@ export function usePublicChat() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ question: text }),
-          signal: controller.signal,
+          signal,
         });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error ?? `Request failed: ${res.status}`);
+        await throwIfNotOk(res);
+        const body = await res.json();
         if (runIdRef.current !== run) return;
 
         const reply: PublicMessage = {
           id: crypto.randomUUID(),
           role: "assistant",
           text: body.answer,
-          speechToken: body.speechToken,
+          answerToken: body.answerToken,
         };
         setMessages((m) => [...m, reply]);
-        if (speakReply) {
-          await speak(reply, run, controller.signal);
-        } else {
-          setBusyPhase("idle");
-        }
+        if (speakReply) await speak(reply, run, signal);
+        else setBusyPhase("idle");
       } catch (err) {
-        if (runIdRef.current !== run || isAbortError(err)) return;
-        setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
-        setBusyPhase("idle");
+        failRun(run, err, "Something went wrong. Please try again.");
       }
     },
-    [speak]
+    [beginRun, speak, failRun]
   );
 
   const listenTo = useCallback(
     async (message: PublicMessage) => {
-      unlockAudio();
-      const run = ++runIdRef.current;
-      const controller = new AbortController();
-      abortRef.current = controller;
+      player.unlock();
+      const { run, signal } = beginRun();
       setError(null);
       try {
-        await speak(message, run, controller.signal);
+        await speak(message, run, signal);
       } catch (err) {
-        if (runIdRef.current !== run || isAbortError(err)) return;
-        setError(err instanceof Error ? err.message : "Couldn't play the audio.");
-        setBusyPhase("idle");
+        failRun(run, err, "Couldn't play the audio.");
       }
     },
-    [speak, unlockAudio]
+    [player, beginRun, speak, failRun]
   );
 
   const transcribeThenAsk = useCallback(
     async (blob: Blob) => {
-      const run = ++runIdRef.current;
-      const controller = new AbortController();
-      abortRef.current = controller;
+      const { run, signal } = beginRun();
       setError(null);
       setBusyPhase("transcribing");
       try {
         const formData = new FormData();
         formData.append("file", blob, "clip.webm");
-        const res = await fetch("/api/chat/transcribe", { method: "POST", body: formData, signal: controller.signal });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error ?? `Request failed: ${res.status}`);
+        const res = await fetch("/api/chat/transcribe", { method: "POST", body: formData, signal });
+        await throwIfNotOk(res);
+        const body = await res.json();
         if (runIdRef.current !== run) return;
         const text = typeof body.text === "string" ? body.text.trim() : "";
         if (!text) {
@@ -255,12 +214,10 @@ export function usePublicChat() {
         }
         void sendQuestion(text, true); // spoken question → spoken answer (speech-to-speech)
       } catch (err) {
-        if (runIdRef.current !== run || isAbortError(err)) return;
-        setError(err instanceof Error ? err.message : "Couldn't understand that. Please try again.");
-        setBusyPhase("idle");
+        failRun(run, err, "Couldn't understand that. Please try again.");
       }
     },
-    [sendQuestion]
+    [beginRun, sendQuestion, failRun]
   );
 
   const mic = useMicCapture({
@@ -273,7 +230,7 @@ export function usePublicChat() {
 
   /** Click-to-toggle: start listening → click again to finish and send. While anything else is in flight the same button is the kill switch. */
   const toggleMic = useCallback(async () => {
-    unlockAudio();
+    player.unlock();
     if (mic.isRecording) {
       mic.stop();
       return;
@@ -284,14 +241,14 @@ export function usePublicChat() {
     }
     setError(null);
     await mic.start();
-  }, [unlockAudio, mic, busyPhase, stopAll]);
+  }, [player, mic, busyPhase, stopAll]);
 
   const send = useCallback(() => {
     const text = draft.trim();
     if (!text || phase !== "idle") return;
-    unlockAudio();
-    void sendQuestion(text, voiceEnabled && voiceReplies);
-  }, [draft, phase, unlockAudio, sendQuestion, voiceEnabled, voiceReplies]);
+    player.unlock();
+    void sendQuestion(text, config.voiceEnabled && voiceReplies);
+  }, [draft, phase, player, sendQuestion, config.voiceEnabled, voiceReplies]);
 
   const toggleVoiceReplies = useCallback(() => {
     setVoiceReplies((current) => {
@@ -305,19 +262,62 @@ export function usePublicChat() {
     });
   }, []);
 
+  /** Reports CORA's answer (with the question that prompted it) to the review queue. */
+  const reportAnswer = useCallback(
+    async (message: PublicMessage) => {
+      if (!message.answerToken || reportedIds.has(message.id)) return;
+      const index = messages.findIndex((m) => m.id === message.id);
+      const question = messages[index - 1]?.role === "user" ? messages[index - 1].text : undefined;
+      setReportedIds((ids) => new Set(ids).add(message.id)); // optimistic — reverted on failure
+      try {
+        const res = await fetch("/api/chat/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ answer: message.text, answerToken: message.answerToken, question }),
+        });
+        await throwIfNotOk(res);
+      } catch (err) {
+        setReportedIds((ids) => {
+          const next = new Set(ids);
+          next.delete(message.id);
+          return next;
+        });
+        setError(err instanceof Error ? err.message : "Couldn't send your report.");
+      }
+    },
+    [messages, reportedIds]
+  );
+
+  /** Deletes this visitor's stored conversation (server thread) and clears the screen. */
+  const clearConversation = useCallback(async () => {
+    stopAll();
+    try {
+      await throwIfNotOk(await fetch("/api/chat/history", { method: "DELETE" }));
+      setMessages([]);
+      setReportedIds(new Set());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't clear the conversation.");
+    }
+  }, [stopAll]);
+
   return {
+    config,
+    refreshConfig,
     messages,
     phase,
     error,
     draft,
     setDraft,
     send,
-    voiceEnabled,
     voiceReplies,
     toggleVoiceReplies,
     toggleMic,
     stopAll,
     listenTo,
+    reportAnswer,
+    reportedIds,
+    clearConversation,
     micAnalyser: mic.analyser,
   };
 }

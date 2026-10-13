@@ -65,6 +65,15 @@ export const chatSpeakSchema = z.object({
   token: z.string().min(1),
 });
 
+export const chatVerifySchema = z.object({ token: z.string().min(1).max(4096) });
+
+export const chatFeedbackSchema = z.object({
+  answer: z.string().trim().min(1).max(2000),
+  answerToken: z.string().min(1),
+  question: z.string().trim().max(500).optional(),
+  note: z.string().trim().max(500).optional(),
+});
+
 export const liveAiSpeakSchema = z.object({
   text: z.string().trim().min(1),
 });

@@ -11,4 +11,9 @@ export const coraConfig = {
   welcome:
     "Hi, I'm CORA — the digital companion for Truelight Glory House. Ask me about the church, our events, or anything on your mind.",
   disclaimer: "CORA can make mistakes. Please confirm important details with the Truelight team.",
+  /** Official channels shown when the AI is paused or over budget. Verify with the Truelight team before launch. */
+  fallbackLinks: [
+    { label: "Visit our website", href: "https://www.truelightgloryhouse.com" },
+    { label: "Join our Telegram channel", href: "https://t.me/Truelightghofficial" },
+  ],
 } as const;
