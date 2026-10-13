@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logger } from "@/src/lib/logger";
 import { getKnowledge } from "@/src/knowledge/container";
 import { getAnnouncements } from "@/src/announcements/container";
 import { authorize } from "@/src/server/auth/authorize";
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json(result, { status: result.started ? 202 : result.reason === "already_running" ? 409 : 501 });
   } catch (error) {
-    console.error("POST /api/admin/knowledge/sync:", error instanceof Error ? error.message : error);
+    logger.error("POST /api/admin/knowledge/sync", error);
     return apiError(502, "UPSTREAM_FAILED", "Couldn't start the sync. Check the sync configuration.");
   }
 }

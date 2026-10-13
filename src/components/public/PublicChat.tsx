@@ -8,6 +8,7 @@ import { MicLevelMeter } from "@/src/components/chat/MicLevelMeter";
 import { SpeakerIcon } from "@/src/components/chat/icons";
 import { FallbackPanel } from "@/src/components/public/FallbackPanel";
 import { TurnstileGate } from "@/src/components/public/TurnstileGate";
+import { RichText } from "@/src/components/public/RichText";
 import { usePublicChat } from "@/src/components/public/usePublicChat";
 
 const LINK_BUTTON =
@@ -87,7 +88,7 @@ export function PublicChat() {
 
         {chat.messages.map((message) => (
           <ChatBubble key={message.id} role={message.role} variant="roomy">
-            <p className="whitespace-pre-wrap">{message.text}</p>
+            <p className="whitespace-pre-wrap">{message.role === "assistant" ? <RichText text={message.text} /> : message.text}</p>
             {message.role === "assistant" && message.answerToken && (
               <div className="mt-2 flex items-center gap-4">
                 {config.voiceEnabled && (

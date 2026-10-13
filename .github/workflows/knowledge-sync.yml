@@ -1,0 +1,73 @@
+# Keeps CORA's knowledge base in step with the Truelight website and purges expired conversations.
+#
+# Triggers: manual, the admin "Sync now" button (repository_dispatch: knowledge-sync), an optional
+# push-triggered dispatch from the website repo (see docs/RUNBOOK.md), and a nightly schedule.
+#
+# Repository settings required — secrets: MONGODB_URI, MONGODB_DB, KB_VECTOR_URL, KB_VECTOR_TOKEN,
+# MEMORY_DB_URL, MEMORY_DB_TOKEN, OPENROUTER_API_KEY (and WEBSITE_REPO_TOKEN only if the website repo is
+# private); variables: WEBSITE_REPO (e.g. owner/Truelight-Glory-House), WEBSITE_URL.
+name: Knowledge sync
+
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [knowledge-sync]
+  schedule:
+    - cron: "0 3 * * *"
+
+concurrency:
+  group: knowledge-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the website repository (read-only)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.WEBSITE_REPO }}
+          path: website-src
+          token: ${{ secrets.WEBSITE_REPO_TOKEN || github.token }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Sync knowledge
+        run: npm run knowledge:sync
+        env:
+          WEBSITE_REPO_PATH: ${{ github.workspace }}/website-src
+          WEBSITE_URL: ${{ vars.WEBSITE_URL }}
+          INGEST_MANIFEST: mongo
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_DB: ${{ secrets.MONGODB_DB }}
+          KB_VECTOR_URL: ${{ secrets.KB_VECTOR_URL }}
+          KB_VECTOR_TOKEN: ${{ secrets.KB_VECTOR_TOKEN }}
+          KB_EMBEDDER: openrouter
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+
+  purge:
+    # Retention: delete visitor conversations older than CHAT_RETENTION_DAYS. Nightly only.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run purge:threads
+        env:
+          MEMORY_DB_URL: ${{ secrets.MEMORY_DB_URL }}
+          MEMORY_DB_TOKEN: ${{ secrets.MEMORY_DB_TOKEN }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_DB: ${{ secrets.MONGODB_DB }}

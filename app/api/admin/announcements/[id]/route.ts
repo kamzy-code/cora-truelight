@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logger } from "@/src/lib/logger";
 import { getAnnouncements } from "@/src/announcements/container";
 import { isAnnouncementError } from "@/src/announcements/AnnouncementService";
 import { announcementUpdateSchema } from "@/src/lib/schemas";
@@ -24,7 +25,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (isAnnouncementError(error)) {
       return error.kind === "not_found" ? apiError(404, "NOT_FOUND", error.message) : apiError(400, "BAD_REQUEST", error.message);
     }
-    console.error("PATCH /api/admin/announcements/[id]:", error);
+    logger.error("PATCH /api/admin/announcements/[id]", error);
     return apiError(503, "UNAVAILABLE", "Couldn't save the change. Please try again.");
   }
 }

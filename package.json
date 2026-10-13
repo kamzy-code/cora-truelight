@@ -11,7 +11,9 @@
     "test": "vitest run",
     "admin:hash-passcode": "tsx scripts/hash-passcode.ts",
     "knowledge:sync": "tsx --env-file=.env.local src/knowledge/cli.ts",
-    "eval:chat": "tsx --env-file=.env.local scripts/eval-chat.ts"
+    "eval:chat": "tsx --env-file=.env.local scripts/eval-chat.ts",
+    "knowledge:calibrate": "tsx --env-file=.env.local scripts/calibrate-retrieval.ts",
+    "purge:threads": "tsx --env-file=.env.local scripts/purge-threads.ts"
   },
   "dependencies": {
     "@elevenlabs/elevenlabs-js": "^2.64.0",

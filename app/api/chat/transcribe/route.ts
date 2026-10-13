@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logger } from "@/src/lib/logger";
 import { elevenLabsClient, ELEVENLABS_STT_MODEL_ID } from "@/src/tts/elevenLabsClient";
 import { apiError } from "@/src/server/http/apiResponse";
 import { getContainer } from "@/src/server/container";
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     const result = await elevenLabsClient.speechToText.convert({ file, modelId: ELEVENLABS_STT_MODEL_ID });
     return NextResponse.json({ text: result.text });
   } catch (error) {
-    console.error("POST /api/chat/transcribe: transcription failed:", error);
+    logger.error("POST /api/chat/transcribe: transcription failed", error);
     return apiError(502, "UPSTREAM_FAILED", "CORA couldn't understand that. Please try again.");
   }
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logger } from "@/src/lib/logger";
 import { mastra } from "@/src/mastra";
 import { chatAskSchema } from "@/src/lib/schemas";
 import { answerTokenFor } from "@/src/lib/visitor";
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ answer: result.text, answerToken: answerTokenFor(visitor, result.text) });
   } catch (error) {
     if (request.signal.aborted) return new NextResponse(null, { status: 499 }); // client gave up (kill switch) — nothing to report
-    console.error("POST /api/chat/ask: agent generation failed:", error);
+    logger.error("POST /api/chat/ask: agent generation failed", error);
     return apiError(502, "UPSTREAM_FAILED", "CORA is having trouble answering right now. Please try again in a moment.");
   }
 }

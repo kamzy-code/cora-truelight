@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logger } from "@/src/lib/logger";
 import { roleForEmail } from "@/src/server/auth/allowlist";
 import { exchangeCode, OAUTH_COOKIE, OAUTH_COOKIE_PATH, safeNext, verifyIdToken, type OAuthTransaction } from "@/src/server/auth/google";
 import { appOrigin, googleConfig } from "@/src/server/auth/providers";
@@ -53,7 +54,7 @@ export async function GET(request: Request) {
     response.cookies.delete({ name: OAUTH_COOKIE, path: OAUTH_COOKIE_PATH });
     return response;
   } catch (error) {
-    console.error("Google sign-in failed:", error instanceof Error ? error.message : error);
+    logger.error("Google sign-in failed", error);
     return loginRedirect(request, "failed");
   }
 }

@@ -1,17 +1,37 @@
 # CORA
 
-CORA is an interactive AI event-host media runtime built for UPSCALE 2026. It drives two
-synchronized browser tabs — an **operator control panel** and a **cinematic on-stage
-display** — so a human operator can trigger prerecorded host responses (or, later, a live
-AI-generated one) and have CORA visibly "come alive" on screen: listening, thinking, then
+CORA is the digital companion for **Truelight Glory House**: a public conversational AI
+(text, text-to-speech and speech-to-speech) grounded in the church's own knowledge, plus an
+admin console and an offline-first **event runtime** for on-stage use (WCC 2026 is the first
+major event configured on it).
+
+| Surface | What it is |
+|---|---|
+| `/` | The public chat — type, or tap the mic and talk. Anonymous, rate-limited, budget-capped. |
+| `/admin` | Sign-in required. Knowledge status & sync, announcements, reports, event tools. |
+| `/operator` + `/display` | The event runtime (below): prerecorded host responses + human-approved live AI, driving an on-stage display. Admin-only. |
+
+**Where answers come from:** the knowledge base — the Truelight website (read from its source
+repo), staff-reviewed documents in [`knowledge/`](knowledge/), and uploaded files — plus live
+**announcements** that override older details. Reviewed facts outrank extracted text, and when
+nothing relevant is found CORA says so instead of guessing.
+
+Start here: [`docs/RUNBOOK.md`](docs/RUNBOOK.md) (deploy, operate, event day) ·
+[`v1-plan.md`](v1-plan.md) (architecture, decisions, what was verified) ·
+[`.env.example`](.env.example) (every setting, commented).
+
+## The event runtime
+
+CORA also drives two synchronized browser tabs — an **operator control panel** and a **cinematic
+on-stage display** — so a human operator can trigger prerecorded host responses (or a live,
+human-approved AI answer) and have CORA visibly "come alive" on screen: listening, thinking, then
 speaking, with a reactive orb and waveform.
 
-The core design principle: **prerecorded playback works with zero internet/AI dependency.**
-Everything needed for a live event — the response library, playback, cross-tab sync —
-runs entirely local-first. An optional LLM → operator-approval → TTS pipeline (Phase 2)
-extends it for live Q&A without that path ever being required for the show to go on.
+The core design principle of this part: **prerecorded playback works with zero internet/AI
+dependency.** Everything needed for a live event — the response library, playback, cross-tab
+sync — runs entirely local-first.
 
-See [`plan.md`](plan.md) for the full technical spec and [`design.md`](design.md) for the
+See [`plan.md`](plan.md) for the original technical spec and [`design.md`](design.md) for the
 visual design system.
 
 ## Architecture at a glance
@@ -84,18 +104,28 @@ create your first content.
 
 ```
 app/
-  operator/, display/     route pages
-  api/                     library, responses, conversations, audio-files route handlers
+  page.tsx                 the public chat
+  admin/                   sign-in + admin console (knowledge, announcements, reports, event tools)
+  operator/, display/      event runtime pages (admin-only)
+  api/                     chat/ (public), admin/, live-ai/, library, responses, conversations, health
+proxy.ts                   early auth redirects (every handler still authorizes itself)
 src/
+  server/                  security & infrastructure: auth, rate limiting, budgets, guards, health, retention
+  knowledge/               ingestion pipeline, sources (website repo, reviewed docs, files), retrieval
+  announcements/           announcement store/service, audit
+  mastra/                  agents (public + operator), instructions builders, memory, vector store
+  config/                  deployment identity, limits, storage targets
   cora/                    state machine, BroadcastChannel glue, response/conversation router
   audio/                   AudioPlayer / AudioAnalyzer / AudioManager (Web Audio pipeline)
   components/
     cora/                  orb, waveform, state indicator (shared by both tabs)
     operator/              operator dashboard UI (browser, dialogs, controls)
   store/                   Zustand store
-  lib/                     MongoDB client, zod schemas, offline snapshot cache
+  lib/                     MongoDB client, zod schemas, offline snapshot cache, logger
   types/                   shared TypeScript types
 public/audio/              audio files referenced by responses — see public/audio/README.md
+knowledge/                 staff-reviewed documents that outrank extracted text (edited by PR)
+docs/RUNBOOK.md            deployment, operations, event-day checklist
 ```
 
 ## Content
@@ -115,3 +145,9 @@ version control.
 - `npm run dev` — start the Next.js dev server (Turbopack)
 - `npm run build` / `npm run start` — production build/serve
 - `npm run lint` — ESLint
+- `npm test` — unit tests (vitest)
+- `npm run knowledge:sync [-- --rebuild]` — sync the knowledge base from its sources
+- `npm run knowledge:calibrate` — measure retrieval scores and suggest `KB_MIN_SCORE`
+- `npm run eval:chat` — live regression check of grounding/safety against the real model (costs a few LLM calls)
+- `npm run purge:threads [-- --dry-run]` — delete visitor conversations past the retention period
+- `npm run admin:hash-passcode -- "<passcode>"` — create `ADMIN_PASSCODE_HASH` for the offline sign-in

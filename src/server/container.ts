@@ -1,4 +1,5 @@
 import { boolEnv, isProduction } from "@/src/config/env";
+import { logger } from "@/src/lib/logger";
 import { getBudgetCaps, getLoginPolicies, getRatePolicies } from "@/src/config/limits";
 import { getDb } from "@/src/lib/mongodb";
 import { getOrCreateVisitor } from "@/src/lib/visitor";
@@ -29,8 +30,8 @@ function buildCounters(): CounterStore {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token) return new UpstashCounterStore(url, token);
   if (isProduction()) {
-    console.warn(
-      "[cora] UPSTASH_REDIS_REST_* not set: rate limits and budgets are per-instance (in-memory) and will NOT be shared across serverless instances."
+    logger.warn(
+      "UPSTASH_REDIS_REST_* not set: rate limits and budgets are per-instance (in-memory) and will NOT be shared across serverless instances."
     );
   }
   return new MemoryCounterStore();

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logger } from "@/src/lib/logger";
 import { chatFeedbackSchema } from "@/src/lib/schemas";
 import { getOrCreateVisitor, isValidAnswerToken } from "@/src/lib/visitor";
 import { apiError } from "@/src/server/http/apiResponse";
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ received: true });
   } catch (error) {
-    console.error("POST /api/chat/feedback: could not store report:", error);
+    logger.error("POST /api/chat/feedback: could not store report", error);
     return apiError(503, "UNAVAILABLE", "We couldn't save your report right now. Please try again later.");
   }
 }

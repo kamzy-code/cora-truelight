@@ -449,7 +449,7 @@ kept intact and become the **admin/event** surface.
 | 3 | Source of truth for facts | The vector knowledge base (no separate structured event tables). Freshness handled via metadata (`sourceUrl`, `fetchedAt`, `contentHash`), dated/expiring announcements, and re-sync. |
 | 4 | Website ingestion | **From the website's code repo**, not a headless crawler. truelightgloryhouse.com is a client-rendered Vite/React SPA with its content hardcoded in JS (no CMS, sitemap or API) — the HTTP response is an empty shell. Exact extraction method (AST text extraction vs. a `content.json` exported by the site) chosen after inspecting the repo. |
 | 5 | Hosting | Vercel + managed services. Ingestion runs as a separate job (not in a serverless function). |
-| 6 | Data layer on Vercel | MongoDB Atlas (Vector Search + Mastra memory + app data), hosted embeddings API replacing local fastembed, Upstash Redis for rate limits/usage counters. Mastra Mongo packages need a compatibility check first. |
+| 6 | Data layer on Vercel | **Revised:** Turso/libSQL for the vector index + conversation memory (no new adapter — Mastra's libSQL stores take a remote URL), MongoDB Atlas for app data, hosted embeddings (OpenRouter) replacing local fastembed, Upstash Redis for rate limits/usage counters. |
 | 7 | Visitor accounts | None. Anonymous signed httpOnly cookie → per-visitor thread. Optional sign-in is a later, opt-in feature. |
 | 8 | Admin auth | Google sign-in restricted to an email allowlist; server-side checks on every protected route. |
 | 9 | Bot / abuse protection | Cloudflare Turnstile + per-cookie and per-IP rate limits. |
@@ -558,8 +558,19 @@ local stack; the cloud data-layer move is isolated in 4.4.
     schedule question with an invented time instead of saying it wasn't sure. The prompt
     rule alone is not enough — retrieval must be gated (no relevant result ⇒ explicit
     "no information" signal) and regression-tested once the real knowledge base exists.
-- [ ] **4.4 Cloud data layer** — Atlas vector store, Mastra memory on Mongo, hosted
-  embeddings (re-embed KB), Redis for limits. Keep the vector store behind an interface.
+- [x] **4.4 Cloud data layer** ✅ — config plumbing built; hosted embeddings verified live.
+  - **Decision change:** hosted vectors + conversation memory use **Turso (libSQL)** instead of
+    Atlas Vector Search — Mastra's `LibSQLStore`/`LibSQLVector` already speak remote libSQL, so it
+    is `MEMORY_DB_URL/TOKEN` + `KB_VECTOR_URL/TOKEN` with no new adapter or dependency. MongoDB
+    stays for app data (announcements, reports, audit, prerecorded library, sync status).
+  - `KB_EMBEDDER=openrouter` (hosted, 1536-dim, same key as the chat model) vs local fastembed
+    (now lazily imported so serverless never loads the native runtime). The vector index
+    refuses a dimension mismatch with a clear "re-run with --rebuild" message.
+  - Verified live: hosted embeddings → fresh vector DB → correct retrieval; dimension guard
+    refuses the 384/1536 mix. **Scores are model-specific** (local: relevant ≥0.64 / irrelevant
+    ≤0.59; hosted: 0.52 vs 0.06), so `npm run knowledge:calibrate` re-derives `KB_MIN_SCORE`.
+  - Not verified: a real remote Turso database (only the local-file path and the config
+    mapping are tested), Upstash against a live Redis.
 - [x] **4.5 Knowledge layer & website ingestion** ✅ — verified on the real site and model.
   - `src/knowledge/`: ports (source, chunker, embedder, vector index, manifest) + adapters;
     `IngestionPipeline` is incremental (content hash incl. chunker/embedder identity),
@@ -608,10 +619,23 @@ local stack; the cloud data-layer move is isolated in 4.4.
   - Not verified: real Google sign-in (needs OAuth credentials); admin pages were checked by
     rendered-HTML assertions rather than in the browser pane (it can't sign in without typing
     the passcode). Session is 8 h with no sliding refresh — sign in before an event.
-- [ ] **4.7 Deploy** — Vercel project, env/secrets, Atlas + Upstash provisioning,
-  monitoring/logging (no secrets or PII), operator runbook, rollback plan.
-- [ ] **4.8 Enable public voice** — after ElevenLabs upgrade: verify plan limits, set
-  credit caps with an event reserve, flip the flag, load-test concurrency.
+- [x] **4.7 Deploy readiness** ✅ — code and docs done; the actual deployment is yours to run.
+  - Security headers (CSP framing/forms/objects/media, nosniff, frame deny, referrer,
+    permissions, HSTS) and `no-store` on API/admin; structured logger that redacts secrets
+    (adopted across the public/admin routes); `/privacy` (retention shown from config);
+    `/api/health` (status only) + `/api/admin/health` (detail) + a System-checks card in the
+    admin overview; retention job `npm run purge:threads` (visitor threads only, tested);
+    `.github/workflows/knowledge-sync.yml` (dispatch/manual/nightly sync + nightly purge);
+    `docs/RUNBOOK.md` (deploy, env reference, operations, degradation, voice enablement, event
+    day, rollback); README rewritten for the product.
+  - Verified: production build passes; production server: voice fails closed without a bot
+    check, cookies `Secure; HttpOnly; SameSite=Lax`, missing signing secret ⇒ refuses (500)
+    instead of falling back; CSP does not break the page or audio playback.
+  - Not verified: the GitHub workflow has never run (YAML parses; needs secrets/vars set),
+    Vercel deployment itself, the CSP in Safari/iOS.
+- [ ] **4.8 Enable public voice** — deliberately NOT done: it needs the ElevenLabs upgrade.
+  The code path (flag, budgets, Turnstile requirement, per-visitor/IP limits) is built and
+  exercised; follow RUNBOOK §6 to switch it on.
 
 ### 8.6 Open items
 

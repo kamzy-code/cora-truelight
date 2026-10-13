@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { getDb } from "@/src/lib/mongodb";
 import { intEnv } from "@/src/config/env";
-import { FastembedEmbedder } from "@/src/knowledge/adapters/FastembedEmbedder";
+import { createEmbedder } from "@/src/knowledge/embedderFactory";
 import { FileManifestStore } from "@/src/knowledge/adapters/FileManifestStore";
 import { MastraVectorIndex } from "@/src/knowledge/adapters/MastraVectorIndex";
 import { MongoManifestStore } from "@/src/knowledge/adapters/MongoManifestStore";
@@ -42,7 +42,7 @@ function buildSyncTrigger(createPipeline: () => IngestionPipeline): SyncTrigger 
  * the pipeline, retriever and tools only ever see the interfaces.
  */
 function build(): Knowledge {
-  const embedder: Embedder = new FastembedEmbedder();
+  const embedder: Embedder = createEmbedder();
   const index: VectorIndex = new MastraVectorIndex(knowledgeVectorStore, KNOWLEDGE_BASE_INDEX);
   const manifest = buildManifest();
   const retriever = new KnowledgeRetriever(embedder, index, {

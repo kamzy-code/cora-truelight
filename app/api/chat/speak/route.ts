@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logger } from "@/src/lib/logger";
 import { elevenLabsClient, ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL_ID } from "@/src/tts/elevenLabsClient";
 import { chatSpeakSchema } from "@/src/lib/schemas";
 import { getOrCreateVisitor, isValidAnswerToken } from "@/src/lib/visitor";
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
     const buffer = Buffer.from(await new Response(stream).arrayBuffer());
     return new NextResponse(buffer, { status: 200, headers: { "Content-Type": "audio/mpeg" } });
   } catch (error) {
-    console.error("POST /api/chat/speak: TTS generation failed:", error);
+    logger.error("POST /api/chat/speak: TTS generation failed", error);
     return apiError(502, "UPSTREAM_FAILED", "CORA couldn't speak that answer. You can still read it.");
   }
 }

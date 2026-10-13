@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logger } from "@/src/lib/logger";
 import { getAnnouncements } from "@/src/announcements/container";
 import { isAnnouncementError } from "@/src/announcements/AnnouncementService";
 import { announcementCreateSchema } from "@/src/lib/schemas";
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ announcement: created }, { status: 201 });
   } catch (error) {
     if (isAnnouncementError(error)) return apiError(400, "BAD_REQUEST", error.message);
-    console.error("POST /api/admin/announcements:", error);
+    logger.error("POST /api/admin/announcements", error);
     return apiError(503, "UNAVAILABLE", "Couldn't save the announcement. Please try again.");
   }
 }

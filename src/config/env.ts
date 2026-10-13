@@ -1,3 +1,6 @@
+/** Anything that looks like an environment — lets config functions take a plain object in tests instead of the full ProcessEnv. */
+export type EnvLike = Record<string, string | undefined>;
+
 /** Small typed readers for environment configuration — one place that decides how a missing/malformed value behaves. */
 
 export function intEnv(name: string, fallback: number): number {
