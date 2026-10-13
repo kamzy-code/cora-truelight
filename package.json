@@ -8,9 +8,10 @@
     "start": "next start",
     "lint": "eslint",
     "agent:dev": "mastra dev",
-    "agent:ingest": "npx tsx --env-file=.env.local src/mastra/ingest.ts",
     "test": "vitest run",
-    "admin:hash-passcode": "tsx scripts/hash-passcode.ts"
+    "admin:hash-passcode": "tsx scripts/hash-passcode.ts",
+    "knowledge:sync": "tsx --env-file=.env.local src/knowledge/cli.ts",
+    "eval:chat": "tsx --env-file=.env.local scripts/eval-chat.ts"
   },
   "dependencies": {
     "@elevenlabs/elevenlabs-js": "^2.64.0",

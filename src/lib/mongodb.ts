@@ -64,3 +64,12 @@ export async function getDb(): Promise<Db> {
   await getIndexesPromise(db);
   return db;
 }
+
+/** For scripts (CLI, evals): releases the pooled connection so the process can exit on its own instead of hanging on an idle socket. */
+export async function closeDb(): Promise<void> {
+  const pending = process.env.NODE_ENV === "development" ? globalThis._mongoClientPromise : cachedClientPromise;
+  if (!pending) return;
+  await (await pending).close().catch(() => {});
+  globalThis._mongoClientPromise = undefined;
+  cachedClientPromise = undefined;
+}
