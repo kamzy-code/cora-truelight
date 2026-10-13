@@ -49,3 +49,8 @@ export function getBudgetCaps() {
     sttRequestsPerMonth: intEnv("BUDGET_STT_MONTHLY_REQUESTS", 100),
   };
 }
+
+/** Brute-force limits for admin sign-in, per client IP. Tight on purpose: real admins sign in a handful of times a day. */
+export function getLoginPolicies(): RatePolicy[] {
+  return [policy("login_ip_short", 5, 600), policy("login_ip_day", 30, 86_400)];
+}

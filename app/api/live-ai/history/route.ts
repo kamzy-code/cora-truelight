@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { authorize } from "@/src/server/auth/authorize";
 import { liveAiMemory } from "@/src/mastra/memory";
 import { LIVE_AI_THREAD, LIVE_AI_RESOURCE } from "@/src/mastra/agent";
 import { toChatMessages } from "@/src/lib/publicChat";
@@ -10,7 +11,10 @@ import { toChatMessages } from "@/src/lib/publicChat";
  * recorded them; there's no bookkeeping distinguishing "kept" from
  * "discarded" turns.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  const auth = await authorize(request, "operator");
+  if (!auth.ok) return auth.response;
+
   try {
     const { messages } = await liveAiMemory.recall({ threadId: LIVE_AI_THREAD, resourceId: LIVE_AI_RESOURCE });
 

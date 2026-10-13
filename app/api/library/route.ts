@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { authorize } from "@/src/server/auth/authorize";
 import { getDb } from "@/src/lib/mongodb";
 import { readLibrarySnapshot, writeLibrarySnapshot, type LibrarySnapshot } from "@/src/lib/librarySnapshot";
 import type { CoraResponse, Conversation } from "@/src/types";
@@ -10,7 +11,10 @@ import type { CoraResponse, Conversation } from "@/src/types";
  * snapshot instead of failing the request, so a DB outage degrades to
  * read-only last-known-good data rather than breaking the app.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  const auth = await authorize(request, "display");
+  if (!auth.ok) return auth.response;
+
   try {
     const db = await getDb();
     const [responses, conversations] = await Promise.all([

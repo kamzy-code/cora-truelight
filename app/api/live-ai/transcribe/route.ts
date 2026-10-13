@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
+import { authorize } from "@/src/server/auth/authorize";
 import { elevenLabsClient, ELEVENLABS_STT_MODEL_ID } from "@/src/tts/elevenLabsClient";
 
 /** Transcribes a recorded clip (multipart "file" field) via ElevenLabs Scribe. */
 export async function POST(request: Request) {
+  const auth = await authorize(request, "operator");
+  if (!auth.ok) return auth.response;
+
   const formData = await request.formData().catch(() => null);
   const file = formData?.get("file");
   if (!(file instanceof Blob) || file.size === 0) {

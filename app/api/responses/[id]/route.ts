@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { authorize } from "@/src/server/auth/authorize";
 import { getDb } from "@/src/lib/mongodb";
 import { databaseUnavailableResponse } from "@/src/lib/apiErrors";
 import { updateResponseSchema } from "@/src/lib/schemas";
@@ -6,6 +7,9 @@ import type { CoraResponse } from "@/src/types";
 
 /** Also what the "Add to Quick Response" toggle calls, with body `{ isQuickResponse: boolean }`. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await authorize(request, "operator");
+  if (!auth.ok) return auth.response;
+
   const { id } = await params;
   const body = await request.json().catch(() => null);
   const parsed = updateResponseSchema.safeParse(body);
@@ -29,7 +33,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 }
 
-export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await authorize(request, "operator");
+  if (!auth.ok) return auth.response;
+
   const { id } = await params;
 
   try {

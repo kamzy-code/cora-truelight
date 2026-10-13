@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { authorize } from "@/src/server/auth/authorize";
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/src/lib/mongodb";
 import { databaseUnavailableResponse, isDuplicateKeyError, conflictResponse } from "@/src/lib/apiErrors";
@@ -7,6 +8,9 @@ import type { CoraResponse } from "@/src/types";
 
 /** Bulk create — always an array, even for one item, so "select all in folder" (Task 5's file picker) can create every part of a new conversation in a single request. */
 export async function POST(request: Request) {
+  const auth = await authorize(request, "operator");
+  if (!auth.ok) return auth.response;
+
   const body = await request.json().catch(() => null);
   const parsed = createResponsesSchema.safeParse(body);
   if (!parsed.success) {

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { authorize } from "@/src/server/auth/authorize";
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/src/lib/mongodb";
 import { databaseUnavailableResponse, isDuplicateKeyError, conflictResponse } from "@/src/lib/apiErrors";
@@ -6,6 +7,9 @@ import { createConversationSchema } from "@/src/lib/schemas";
 import type { Conversation } from "@/src/types";
 
 export async function POST(request: Request) {
+  const auth = await authorize(request, "operator");
+  if (!auth.ok) return auth.response;
+
   const body = await request.json().catch(() => null);
   const parsed = createConversationSchema.safeParse(body);
   if (!parsed.success) {

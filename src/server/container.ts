@@ -1,5 +1,5 @@
 import { boolEnv, isProduction } from "@/src/config/env";
-import { getBudgetCaps, getRatePolicies } from "@/src/config/limits";
+import { getBudgetCaps, getLoginPolicies, getRatePolicies } from "@/src/config/limits";
 import { getDb } from "@/src/lib/mongodb";
 import { getOrCreateVisitor } from "@/src/lib/visitor";
 import { ServiceBudget } from "@/src/server/budget/ServiceBudget";
@@ -16,6 +16,8 @@ import { hasHumanCookie } from "@/src/server/security/humanSession";
 
 export interface Container {
   counters: CounterStore;
+  rateLimiter: FixedWindowRateLimiter;
+  loginPolicies: ReturnType<typeof getLoginPolicies>;
   budget: ServiceBudget;
   botVerifier: BotVerifier;
   publicGuard: PublicGuard;
@@ -47,8 +49,9 @@ function build(): Container {
     maintenance: boolEnv("CORA_MAINTENANCE_MODE"),
     voiceEnabled: boolEnv("PUBLIC_VOICE_ENABLED"),
   });
+  const rateLimiter = new FixedWindowRateLimiter(counters);
   const publicGuard = new PublicGuard({
-    rateLimiter: new FixedWindowRateLimiter(counters),
+    rateLimiter,
     budget,
     policies: getRatePolicies(),
     resolveVisitor: getOrCreateVisitor,
@@ -56,7 +59,15 @@ function build(): Container {
     isHuman: (visitor) => hasHumanCookie(visitor.id),
     voiceRequiresBotCheck: isProduction(),
   });
-  return { counters, budget, botVerifier, publicGuard, feedbackStore: new MongoFeedbackStore(getDb) };
+  return {
+    counters,
+    rateLimiter,
+    loginPolicies: getLoginPolicies(),
+    budget,
+    botVerifier,
+    publicGuard,
+    feedbackStore: new MongoFeedbackStore(getDb),
+  };
 }
 
 declare global {

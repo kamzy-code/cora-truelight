@@ -561,9 +561,29 @@ local stack; the cloud data-layer move is isolated in 4.4.
 - [ ] **4.5 Website ingestion** — inspect the site repo; build extractor producing
   per-route documents with metadata; idempotent upsert + removal of stale chunks; trigger
   on site deploys (CI/webhook) plus manual "Sync now".
-- [ ] **4.6 Admin** — Google sign-in + allowlist, protect `/operator`, `/display`
-  (device token for the projector/OBS), knowledge-source management, sync status/errors,
-  announcements (dated, expiring, embedded immediately).
+- [~] **4.6 Admin** — auth + protection ✅ done and verified; admin content pages in progress.
+  - `src/server/auth/`: permissions (role → permission table; endpoints check permissions,
+    never roles), allowlist (`ADMIN_ALLOWLIST=email:role`), signed sessions (`jose`, HS256,
+    8h, httpOnly, `__Host-` in production), `authorize()` for handlers (+ Origin/CSRF check on
+    mutations), Google OIDC helpers (PKCE S256 + state + nonce, ID-token verification against
+    Google's JWKS, verified-email requirement), scrypt passcode for the offline event laptop,
+    login throttling (5 / 10 min / IP), view-only **display link** (signed token → cookie that
+    unlocks only `/display` + `GET /api/library`).
+  - `proxy.ts` (root — `app/` is not under `src/`) redirects/401s early; every protected
+    handler *also* calls `authorize()` (13 handlers across conversations, responses,
+    library, audio-files, live-ai) so the proxy is never the sole control.
+  - `/admin/login`, protected `/admin` shell (re-checks the session itself), event-tools page
+    with the display-link generator.
+  - Verified live with curl: signed-out → 307/401 on every protected page/API; wrong
+    passcode 401; right passcode 200 with httpOnly cookie; cross-origin POST 403; display
+    cookie opens `/display` + `GET /api/library` only (operator/admin/audio-files/writes
+    denied); forged display token ignored; brute force → 429; logout invalidates. 14 unit
+    tests incl. ID-token verification against a locally generated key.
+  - Bugs caught while testing: proxy must live at the repo root; Next expands `$VAR` in env
+    files (passcode hash delimiter changed to `:`); `safeNext` allowed `..` segments.
+  - Not verified: a real Google sign-in (needs OAuth client credentials) — only its pure
+    pieces are tested. Session lifetime is 8h with no sliding refresh: sign in before an event.
+  - Remaining in 4.6: knowledge sources/sync page, announcements, reports pages.
 - [ ] **4.7 Deploy** — Vercel project, env/secrets, Atlas + Upstash provisioning,
   monitoring/logging (no secrets or PII), operator runbook, rollback plan.
 - [ ] **4.8 Enable public voice** — after ElevenLabs upgrade: verify plan limits, set

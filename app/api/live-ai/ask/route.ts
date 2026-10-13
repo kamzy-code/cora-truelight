@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
+import { authorize } from "@/src/server/auth/authorize";
 import { mastra } from "@/src/mastra";
 import { LIVE_AI_RESOURCE, LIVE_AI_THREAD } from "@/src/mastra/agent";
 import { liveAiAskSchema } from "@/src/lib/schemas";
 
 export async function POST(request: Request) {
+  const auth = await authorize(request, "operator");
+  if (!auth.ok) return auth.response;
+
   const body = await request.json().catch(() => null);
   const parsed = liveAiAskSchema.safeParse(body);
   if (!parsed.success) {

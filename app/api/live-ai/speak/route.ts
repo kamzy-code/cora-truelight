@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { authorize } from "@/src/server/auth/authorize";
 import { elevenLabsClient, ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL_ID } from "@/src/tts/elevenLabsClient";
 import { liveAiSpeakSchema } from "@/src/lib/schemas";
 
@@ -9,6 +10,9 @@ import { liveAiSpeakSchema } from "@/src/lib/schemas";
  * body *is* the audio.
  */
 export async function POST(request: Request) {
+  const auth = await authorize(request, "operator");
+  if (!auth.ok) return auth.response;
+
   const body = await request.json().catch(() => null);
   const parsed = liveAiSpeakSchema.safeParse(body);
   if (!parsed.success) {

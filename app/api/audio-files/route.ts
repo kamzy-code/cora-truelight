@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { authorize } from "@/src/server/auth/authorize";
 import { readdir, stat } from "node:fs/promises";
 import { join, relative, extname, sep } from "node:path";
 
@@ -41,7 +42,10 @@ async function collectFiles(dir: string, acc: Map<string, AudioFileEntry[]>): Pr
  * filesystem path anyway), grouped by folder so the operator can "select
  * all in this folder" when building a conversation.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  const auth = await authorize(request, "operator");
+  if (!auth.ok) return auth.response;
+
   const acc = new Map<string, AudioFileEntry[]>();
   try {
     await collectFiles(AUDIO_ROOT, acc);
