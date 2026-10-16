@@ -32,7 +32,7 @@ beforeAll(async () => {
     `import Footer from "../components/Footer"; import { mission } from "../components/data";
      export default () => (<div><h1>About our church, our history and the people who serve here</h1><Footer /></div>);`
   );
-  await put("src/components/Footer.jsx", `export default () => <footer>Visit us at Wesley Building, 289 Okigwe Rd, Owerri.</footer>;`);
+  await put("src/components/Footer.jsx", `export default () => <footer>Visit us at Wesley Building, 289 Okigwe Rd, Adjacent Access Bank Orji.</footer>;`);
   await put("src/components/data.js", `export const mission = { title: "Our Mission", content: "To disciple the nations for Christ and advance the kingdom." };`);
   await put("src/components/Orphan.jsx", `export default () => <p>This dead component is never imported by any route page.</p>;`);
   // Things that must NEVER be read:

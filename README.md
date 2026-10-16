@@ -16,7 +16,8 @@ repo), staff-reviewed documents in [`knowledge/`](knowledge/), and uploaded file
 **announcements** that override older details. Reviewed facts outrank extracted text, and when
 nothing relevant is found CORA says so instead of guessing.
 
-Start here: [`docs/RUNBOOK.md`](docs/RUNBOOK.md) (deploy, operate, event day) ·
+New to the codebase? Start with [`docs/REVIEW-GUIDE.md`](docs/REVIEW-GUIDE.md) (map, how to test it, reading order).
+Then: [`docs/RUNBOOK.md`](docs/RUNBOOK.md) (deploy, operate, event day) ·
 [`v1-plan.md`](v1-plan.md) (architecture, decisions, what was verified) ·
 [`.env.example`](.env.example) (every setting, commented).
 
@@ -151,3 +152,4 @@ version control.
 - `npm run eval:chat` — live regression check of grounding/safety against the real model (costs a few LLM calls)
 - `npm run purge:threads [-- --dry-run]` — delete visitor conversations past the retention period
 - `npm run admin:hash-passcode -- "<passcode>"` — create `ADMIN_PASSCODE_HASH` for the offline sign-in
+- `npm run smoke:security` — 52 pass/fail checks that the auth, CSRF and display-link protections hold on a running server

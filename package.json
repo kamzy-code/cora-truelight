@@ -13,7 +13,8 @@
     "knowledge:sync": "tsx --env-file=.env.local src/knowledge/cli.ts",
     "eval:chat": "tsx --env-file=.env.local scripts/eval-chat.ts",
     "knowledge:calibrate": "tsx --env-file=.env.local scripts/calibrate-retrieval.ts",
-    "purge:threads": "tsx --env-file=.env.local scripts/purge-threads.ts"
+    "purge:threads": "tsx --env-file=.env.local scripts/purge-threads.ts",
+    "smoke:security": "bash scripts/smoke-security.sh"
   },
   "dependencies": {
     "@elevenlabs/elevenlabs-js": "^2.64.0",
