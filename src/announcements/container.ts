@@ -2,7 +2,8 @@ import { AnnouncementService } from "@/src/announcements/AnnouncementService";
 import { CachingAnnouncementReader } from "@/src/announcements/CachingAnnouncementReader";
 import { MongoAnnouncementStore } from "@/src/announcements/MongoAnnouncementStore";
 import { getDb } from "@/src/lib/mongodb";
-import { MongoAuditLog, type AuditLog } from "@/src/server/audit/AuditLog";
+import type { AuditLog } from "@/src/server/audit/AuditLog";
+import { getAudit } from "@/src/server/audit/container";
 
 export interface AnnouncementsModule {
   service: AnnouncementService;
@@ -14,7 +15,7 @@ export interface AnnouncementsModule {
 function build(): AnnouncementsModule {
   const store = new MongoAnnouncementStore(getDb);
   const reader = new CachingAnnouncementReader(store);
-  const audit = new MongoAuditLog(getDb);
+  const audit = getAudit();
   return { service: new AnnouncementService(store, audit, () => reader.invalidate()), reader, audit };
 }
 

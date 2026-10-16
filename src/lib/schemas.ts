@@ -115,3 +115,52 @@ export const announcementUpdateSchema = z.union([
 ]);
 
 export const reportStatusSchema = z.object({ status: z.enum(["new", "reviewed"]) });
+
+const capValue = z.number().int("Caps must be whole numbers.").min(0).max(10_000_000);
+
+/** At least one field must be present; the service applies the finer rules (locks, what is actually configured). */
+export const settingsPatchSchema = z
+  .object({
+    voiceEnabled: z.boolean().optional(),
+    maintenance: z.boolean().optional(),
+    humanCheckEnabled: z.boolean().optional(),
+    caps: z
+      .object({
+        llmRequestsPerDay: capValue.optional(),
+        ttsCharsPerMonth: capValue.optional(),
+        sttRequestsPerMonth: capValue.optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, { message: "No settings to change." });
+
+const roleSchema = z.enum(["admin", "editor"]);
+
+export const teamCreateSchema = z.object({
+  name: z.string().trim().min(1, "Enter a name.").max(80),
+  username: z.string().trim().max(40).optional(),
+  email: z.string().trim().max(120).optional(),
+  role: roleSchema,
+});
+
+export const teamPatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    email: z.string().trim().max(120).nullable().optional(),
+    role: roleSchema.optional(),
+    active: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, { message: "Nothing to change." });
+
+export const changePasscodeSchema = z.object({
+  current: z.string().min(1, "Enter your current passcode.").max(200),
+  next: z.string().min(1, "Enter a new passcode.").max(200),
+});
+
+export const passcodeLoginSchema = z.object({
+  username: z.string().trim().max(40).optional(),
+  passcode: z.string().min(1).max(200),
+});

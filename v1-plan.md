@@ -637,6 +637,37 @@ local stack; the cloud data-layer move is isolated in 4.4.
   The code path (flag, budgets, Turnstile requirement, per-visitor/IP limits) is built and
   exercised; follow RUNBOOK §6 to switch it on.
 
+- [x] **4.9 Settings & Team** ✅ — built after launch-readiness at the owner's request.
+  - **Settings** (`src/settings/`, admin only): voice, maintenance, human-check switches and the three
+    spend caps are edited live (no redeploy), stored in Mongo, audited with a before→after summary, and
+    cached briefly (own-process changes apply instantly; other instances within 10 s). Environment
+    stays in charge where safety needs it: `CORA_MAINTENANCE_MODE=true` forces maintenance on and the admin
+    cannot switch it off; the human check can't be switched on without Turnstile keys; in production voice
+    still requires the human check. `ServiceBudget` and `PublicGuard` now read settings per request.
+    If the database is down the last known (else environment) values are used — never a silent "voice on".
+  - **Team** (`src/team/`, admin only): per-person accounts with generated passcodes shown once (only a
+    salted scrypt hash is stored), roles (admin/editor), deactivate/reactivate, reset passcode, and
+    self-service passcode change. Sign-in = username + passcode (separate per-username and per-IP throttles,
+    identical response/cost for unknown users) or Google (a Team record governs, even over the env allowlist).
+    The old shared event passcode still works with no database. Team sessions are re-checked on every request
+    (`getSession`), so deactivation and role changes apply immediately, not at session expiry. Rules that
+    prevent lock-out: can't demote/deactivate yourself, can't remove the last active admin. Everything is
+    audited (including each sign-in) and no passcode or hash ever enters the log. Bootstrap/recovery:
+    `npm run admin:create-user`.
+  - Also closed: the proxy now bounces *editors* from `/operator` and `/display` (they previously only got
+    refused at the API level).
+  - Verified live (scratch DB): Settings — each switch/cap changes the public API at once, invalid input
+    rejected, env maintenance lock holds (409); Team — 48 checks (sign-in, editor vs admin boundaries, instant
+    deactivation and role change on an existing cookie, self-protection, last-admin protection, reset,
+    own-passcode change, per-username throttle, audit contains no secrets); CLI bootstrap; smoke test now 65
+    checks. Unit tests: 113 → 153.
+  - Not verified: Google sign-in for a Team member (no OAuth credentials); multi-instance cache lag
+    (documented TTLs only).
+  - **Incident worth knowing:** these live tests briefly wrote test data to the real local `cora` database
+    (a scratch `mongod` couldn't bind because Docker's `cora-mongo` was up). Only the new, empty-by-design
+    `team`/`settings`/`audit_log` collections were affected (cleaned; the prerecorded library was untouched).
+    Tests now run against `MONGODB_DB=cora_scratch`.
+
 ### 8.6 Open items
 
 - Path/URL of the Truelight website repo (needed for 4.5).

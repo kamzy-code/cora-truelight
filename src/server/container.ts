@@ -1,6 +1,6 @@
-import { boolEnv, isProduction } from "@/src/config/env";
+import { isProduction } from "@/src/config/env";
 import { logger } from "@/src/lib/logger";
-import { getBudgetCaps, getLoginPolicies, getRatePolicies } from "@/src/config/limits";
+import { getLoginPolicies, getRatePolicies } from "@/src/config/limits";
 import { getDb } from "@/src/lib/mongodb";
 import { getOrCreateVisitor } from "@/src/lib/visitor";
 import { ServiceBudget } from "@/src/server/budget/ServiceBudget";
@@ -14,6 +14,7 @@ import { FixedWindowRateLimiter } from "@/src/server/rateLimit/RateLimiter";
 import { DisabledBotVerifier, type BotVerifier } from "@/src/server/security/bot/BotVerifier";
 import { TurnstileVerifier } from "@/src/server/security/bot/TurnstileVerifier";
 import { hasHumanCookie } from "@/src/server/security/humanSession";
+import { getSettings } from "@/src/settings/container";
 
 export interface Container {
   counters: CounterStore;
@@ -21,6 +22,8 @@ export interface Container {
   loginPolicies: ReturnType<typeof getLoginPolicies>;
   budget: ServiceBudget;
   botVerifier: BotVerifier;
+  /** The human check is in force: Turnstile keys exist AND an admin hasn't switched it off. */
+  humanCheckActive(): Promise<boolean>;
   publicGuard: PublicGuard;
   feedbackStore: FeedbackStore;
 }
@@ -46,17 +49,16 @@ function buildBotVerifier(): BotVerifier {
 function build(): Container {
   const counters = buildCounters();
   const botVerifier = buildBotVerifier();
-  const budget = new ServiceBudget(counters, getBudgetCaps(), {
-    maintenance: boolEnv("CORA_MAINTENANCE_MODE"),
-    voiceEnabled: boolEnv("PUBLIC_VOICE_ENABLED"),
-  });
+  const settings = getSettings().reader;
+  const budget = new ServiceBudget(counters, settings);
+  const humanCheckActive = async () => botVerifier.enabled && (await settings.current()).humanCheckEnabled;
   const rateLimiter = new FixedWindowRateLimiter(counters);
   const publicGuard = new PublicGuard({
     rateLimiter,
     budget,
     policies: getRatePolicies(),
     resolveVisitor: getOrCreateVisitor,
-    botCheckEnabled: botVerifier.enabled,
+    botCheckEnabled: humanCheckActive,
     isHuman: (visitor) => hasHumanCookie(visitor.id),
     voiceRequiresBotCheck: isProduction(),
   });
@@ -66,6 +68,7 @@ function build(): Container {
     loginPolicies: getLoginPolicies(),
     budget,
     botVerifier,
+    humanCheckActive,
     publicGuard,
     feedbackStore: new MongoFeedbackStore(getDb),
   };

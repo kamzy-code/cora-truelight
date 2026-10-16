@@ -8,7 +8,7 @@ major event configured on it).
 | Surface | What it is |
 |---|---|
 | `/` | The public chat — type, or tap the mic and talk. Anonymous, rate-limited, budget-capped. |
-| `/admin` | Sign-in required. Knowledge status & sync, announcements, reports, event tools. |
+| `/admin` | Sign-in required. Knowledge status & sync, announcements, reports, **Settings** (voice / maintenance / spend limits, live), **Team** (per-person accounts), event tools. |
 | `/operator` + `/display` | The event runtime (below): prerecorded host responses + human-approved live AI, driving an on-stage display. Admin-only. |
 
 **Where answers come from:** the knowledge base — the Truelight website (read from its source
@@ -115,6 +115,8 @@ src/
   knowledge/               ingestion pipeline, sources (website repo, reviewed docs, files), retrieval
   announcements/           announcement store/service, audit
   mastra/                  agents (public + operator), instructions builders, memory, vector store
+  settings/                live runtime switches (voice, maintenance, human check, caps) — stored, audited, cached
+  team/                    per-person admin accounts: passcode hashes, roles, lock-out protection
   config/                  deployment identity, limits, storage targets
   cora/                    state machine, BroadcastChannel glue, response/conversation router
   audio/                   AudioPlayer / AudioAnalyzer / AudioManager (Web Audio pipeline)
@@ -153,3 +155,4 @@ version control.
 - `npm run purge:threads [-- --dry-run]` — delete visitor conversations past the retention period
 - `npm run admin:hash-passcode -- "<passcode>"` — create `ADMIN_PASSCODE_HASH` for the offline sign-in
 - `npm run smoke:security` — 52 pass/fail checks that the auth, CSRF and display-link protections hold on a running server
+- `npm run admin:create-user -- --name "…" --username … --role admin` — create a Team member (first admin / lock-out recovery); prints a generated passcode once

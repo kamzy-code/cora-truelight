@@ -3,12 +3,14 @@ import { isProduction } from "@/src/config/env";
 import { isRole, type Role } from "@/src/server/auth/permissions";
 import { sessionSecret } from "@/src/server/security/secrets";
 
-export type LoginProvider = "google" | "passcode";
+export type LoginProvider = "google" | "passcode" | "team";
 
 export interface Session {
   email: string;
   role: Role;
   provider: LoginProvider;
+  /** Set when the person is a Team member — lets every request re-check they are still active and use their CURRENT role. */
+  uid?: string;
 }
 
 const ISSUER = "cora";
@@ -21,7 +23,7 @@ export const sessionCookieName = () => (isProduction() ? "__Host-cora_admin" : "
 const key = () => new TextEncoder().encode(sessionSecret());
 
 export async function createSessionToken(session: Session): Promise<string> {
-  return new SignJWT({ role: session.role, provider: session.provider })
+  return new SignJWT({ role: session.role, provider: session.provider, ...(session.uid ? { uid: session.uid } : {}) })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(session.email)
     .setIssuer(ISSUER)
@@ -37,8 +39,10 @@ export async function readSessionToken(token: string | undefined): Promise<Sessi
   try {
     const { payload } = await jwtVerify(token, key(), { issuer: ISSUER, audience: AUDIENCE, algorithms: ["HS256"] });
     if (typeof payload.sub !== "string" || !isRole(payload.role)) return null;
-    const provider = payload.provider === "google" || payload.provider === "passcode" ? payload.provider : null;
-    return provider ? { email: payload.sub, role: payload.role, provider } : null;
+    const provider =
+      payload.provider === "google" || payload.provider === "passcode" || payload.provider === "team" ? payload.provider : null;
+    const uid = typeof payload.uid === "string" ? payload.uid : undefined;
+    return provider ? { email: payload.sub, role: payload.role, provider, ...(uid ? { uid } : {}) } : null;
   } catch {
     return null;
   }

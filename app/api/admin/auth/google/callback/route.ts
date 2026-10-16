@@ -3,7 +3,9 @@ import { logger } from "@/src/lib/logger";
 import { roleForEmail } from "@/src/server/auth/allowlist";
 import { exchangeCode, OAUTH_COOKIE, OAUTH_COOKIE_PATH, safeNext, verifyIdToken, type OAuthTransaction } from "@/src/server/auth/google";
 import { appOrigin, googleConfig } from "@/src/server/auth/providers";
+import { recordSignIn } from "@/src/server/auth/signInAudit";
 import { startSession } from "@/src/server/auth/sessionCookie";
+import { getTeam } from "@/src/team/container";
 import { sessionSecret } from "@/src/server/security/secrets";
 import { safeEqual, verifyValue } from "@/src/server/security/signedValue";
 
@@ -46,10 +48,15 @@ export async function GET(request: Request) {
     const redirectUri = `${appOrigin(request)}/api/admin/auth/google/callback`;
     const idToken = await exchangeCode({ ...google, redirectUri }, code, tx.verifier);
     const email = await verifyIdToken(idToken, { clientId: google.clientId, nonce: tx.nonce });
-    const role = roleForEmail(process.env.ADMIN_ALLOWLIST, email);
+    // A Team record for this email governs (so deactivating someone really blocks them, even if they're
+    // also in the environment allowlist); with no record, the environment allowlist decides.
+    const record = await getTeam().service.findByEmail(email).catch(() => null);
+    if (record && !record.active) return loginRedirect(request, "not_allowed");
+    const role = record ? record.role : roleForEmail(process.env.ADMIN_ALLOWLIST, email);
     if (!role) return loginRedirect(request, "not_allowed");
 
-    await startSession({ email, role, provider: "google" });
+    await startSession({ email, role, provider: "google", ...(record ? { uid: record.id } : {}) });
+    await recordSignIn(email, "google");
     const response = NextResponse.redirect(new URL(safeNext(tx.next), appOrigin(request)));
     response.cookies.delete({ name: OAUTH_COOKIE, path: OAUTH_COOKIE_PATH });
     return response;

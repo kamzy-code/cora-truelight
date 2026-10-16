@@ -8,6 +8,12 @@ import { isValidDisplayToken, issueDisplayToken } from "@/src/server/auth/displa
 import { buildAuthUrl, newTransaction, safeNext, verifyIdToken } from "@/src/server/auth/google";
 
 describe("permissions", () => {
+  it("keeps settings and team management admin-only", () => {
+    expect(can("admin", "settings")).toBe(true);
+    expect(can("admin", "team")).toBe(true);
+    expect(can("editor", "settings")).toBe(false);
+    expect(can("editor", "team")).toBe(false);
+  });
   it("gives admins everything and editors only content permissions", () => {
     expect(can("admin", "operator")).toBe(true);
     expect(can("editor", "operator")).toBe(false);
@@ -48,6 +54,12 @@ describe("session tokens", () => {
   it("round-trips a session", async () => {
     const token = await createSessionToken({ email: "a@x.org", role: "admin", provider: "passcode" });
     expect(await readSessionToken(token)).toEqual({ email: "a@x.org", role: "admin", provider: "passcode" });
+  });
+  it("round-trips the team member id (uid) and the team provider, and omits uid when absent", async () => {
+    const withUid = await createSessionToken({ email: "grace", role: "editor", provider: "team", uid: "member-1" });
+    expect(await readSessionToken(withUid)).toEqual({ email: "grace", role: "editor", provider: "team", uid: "member-1" });
+    const without = await readSessionToken(await createSessionToken({ email: "a@x.org", role: "admin", provider: "google" }));
+    expect(without && "uid" in without).toBe(false);
   });
   it("rejects tampered, foreign and missing tokens without throwing", async () => {
     const token = await createSessionToken({ email: "a@x.org", role: "editor", provider: "google" });

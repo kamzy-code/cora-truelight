@@ -142,8 +142,8 @@ needed. The first Listen in dev can take ~15 s because the route compiles.)
 
 ### 3b. Admin — `http://localhost:3000/admin`
 
-1. You'll be redirected to the sign-in page. Enter the passcode. (Google sign-in isn't set up here, so only the
-   passcode box shows — that's correct.)
+1. You'll be redirected to the sign-in page. Leave **Username** blank and enter the shared dev passcode. (Google sign-in isn't set up here,
+   so you only see the username/passcode form — that's correct. The Username box appears once the Team has at least one member.)
 2. **Overview** — service status, knowledge count, live announcements, reports to review, **System checks**
    (everything should say *ok*), recent activity.
 3. **Knowledge** — documents by type (≈15 pages, 722 sermons, 1 reviewed, 1 uploaded file), last sync status.
@@ -156,7 +156,17 @@ needed. The first Listen in dev can take ~15 s because the route compiles.)
 5. **Reports** — the "Report a problem" you clicked earlier is here. **Mark reviewed**.
 6. **Event tools** → **Generate display link** → copy it. Open it in a private window: you get the stage display,
    and nothing else (try `/admin` in that window — it sends you to sign-in).
-7. **Sign out** (top right).
+7. **Settings** (admins only) — flip **Public voice** off, then open the public chat in a private window: no mic or Listen button. Flip it on again.
+   Switch **Maintenance mode** on → the public page shows the fallback panel; off again. Lower *Spoken-reply characters* to 0 → voice pauses even
+   though the switch is on. Every change appears in Overview → Recent activity. (Test this against a scratch database — see below.)
+8. **Team** (admins only) — add *Grace* (editor, username `grace`): a passcode appears **once**. Sign in as her in a private window
+   (Username `grace` + that passcode): she sees Knowledge/Announcements/Reports but **no Team, Settings or Event tools**. Back as admin,
+   **Deactivate** her → her open window is refused on its next click. **Reactivate**, then **Reset passcode** → the old one stops working.
+9. **My account** (click your name, top right) — a Team member can change their own passcode here.
+10. **Sign out** (top right).
+
+> **Use a scratch database for anything that writes data.** `MONGODB_DB=cora_scratch npm run dev` keeps test announcements, team members and
+> settings out of your real `cora` database (which holds your prerecorded library). Drop `cora_scratch` afterwards.
 
 ### 3c. Event runtime — `/operator` and `/display`
 
@@ -298,6 +308,8 @@ upgrade; directions for both the church and the WCC venue use the *address* (not
 
 | I want to… | Change this |
 |---|---|
+| Turn voice on/off, pause the public AI, change spend limits | Admin → **Settings** (no code, no redeploy) |
+| Add/remove someone who can sign in, reset a passcode | Admin → **Team**; first admin on a new deployment: `npm run admin:create-user` |
 | Change CORA's tone or rules | `src/mastra/instructions.ts` → then `npm run eval:chat` |
 | Change the name, tagline, welcome text, fallback links | `src/config/cora.ts` |
 | Add or correct an official fact | Add/edit a file in `knowledge/reviewed/` → `npm run knowledge:sync` |

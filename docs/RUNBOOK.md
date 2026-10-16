@@ -20,8 +20,12 @@ console degrade gracefully when providers are down or over budget (see §5).
    index — libSQL), Upstash Redis (shared rate limits), Cloudflare Turnstile (human check), Google Cloud OAuth
    client (admin sign-in), GitHub (the sync workflow).
 2. **Vercel project** from this repo. Set the environment variables in §3. `APP_URL` must be the final public URL.
-3. **Google OAuth**: authorised redirect URI = `{APP_URL}/api/admin/auth/google/callback`. Put staff emails in
-   `ADMIN_ALLOWLIST` (`email:admin` or `email:editor`).
+3. **First admin**: from a trusted machine pointed at the production database run
+   `npm run admin:create-user -- --name "Your Name" --username yourname --role admin` — it prints a generated passcode **once**.
+   Sign in with it, then add everyone else on the admin **Team** page (each person gets their own passcode and shows up by name
+   in the activity log). Optionally add Google sign-in: authorised redirect URI =
+   `{APP_URL}/api/admin/auth/google/callback`; Team members with a Google email can then use it, and `ADMIN_ALLOWLIST`
+   (`email:admin` / `email:editor`) remains as an environment-level fallback.
 4. **Embeddings**: set `KB_EMBEDDER=openrouter` (the local embedder needs a long-running server, not serverless).
    Run once from a trusted machine: `npm run knowledge:sync -- --rebuild`.
 5. **Recalibrate retrieval** for the embedder you chose: `npm run knowledge:calibrate`, then set `KB_MIN_SCORE`
@@ -44,7 +48,7 @@ Copy `.env.example` (it is fully commented). The ones that matter operationally:
 | `SESSION_SECRET`, `VISITOR_COOKIE_SECRET` | Sign admin sessions / visitor cookies. **Required in production**, long random strings, different from each other. |
 | `APP_URL` | Public origin; pins OAuth redirect URIs. |
 | `GOOGLE_CLIENT_ID/SECRET`, `ADMIN_ALLOWLIST` | Who can sign in, and as what (`admin` = everything, `editor` = knowledge/announcements/reports). |
-| `ADMIN_PASSCODE_HASH` | Offline sign-in for the event laptop. Create with `npm run admin:hash-passcode -- "<12+ chars>"`. |
+| `ADMIN_PASSCODE_HASH` | The single **shared** passcode for the offline event laptop (works with no database). Create with `npm run admin:hash-passcode -- "<12+ chars>"`. Day-to-day staff should use personal Team accounts instead. |
 | `OPENROUTER_API_KEY`, `LIVE_AI_MODEL` | The chat model. A small paid model costs a fraction of a cent per answer. |
 | `MONGODB_URI/DB` | Announcements, reports, audit log, prerecorded library, sync status (`INGEST_MANIFEST=mongo`). |
 | `MEMORY_DB_URL/TOKEN`, `KB_VECTOR_URL/TOKEN` | Hosted libSQL (Turso) for conversations and the knowledge index. Blank = local files. |
@@ -52,8 +56,8 @@ Copy `.env.example` (it is fully commented). The ones that matter operationally:
 | `UPSTASH_REDIS_REST_URL/TOKEN` | Shared rate limits and spend counters (without it, limits are per-instance). |
 | `TURNSTILE_SITE_KEY/SECRET_KEY` | Human check. Required for public voice in production. |
 | `RATE_*`, `BUDGET_*` | Tune limits and spend ceilings without code. |
-| `PUBLIC_VOICE_ENABLED` | Public voice on/off (default **off**). |
-| `CORA_MAINTENANCE_MODE` | `true` flips the public chat to the static fallback page. |
+| `PUBLIC_VOICE_ENABLED` | The **starting default** for public voice (off). Once an admin changes it in *Settings*, the Settings value wins. |
+| `CORA_MAINTENANCE_MODE` | `true` **forces** maintenance on — an admin cannot switch it off in Settings (a break-glass lock). Otherwise maintenance is a Settings switch. |
 | `CHAT_RETENTION_DAYS` | How long conversations are kept (default 30). Shown on `/privacy`. |
 
 Never commit `.env.local`. Rotate a secret by changing it in Vercel and redeploying; rotating `SESSION_SECRET`
@@ -70,6 +74,8 @@ signs everyone out, rotating `VISITOR_COOKIE_SECRET` makes visitors start fresh 
 - **Reports** → Admin → *Reports*: read what was flagged, fix the cause at the source, mark reviewed.
 - **Wrong or stale answer** → check *Knowledge* for sync problems; check the answer's source with
   `npm run eval:chat` after changes (8 live checks for grounding and safety).
+- **Voice, maintenance, spend limits** → Admin → *Settings* (admins only). Switches apply within seconds, no redeploy; every change is in the activity log. Use **Maintenance mode** if something is wrong; the event runtime keeps working.
+- **Who can sign in** → Admin → *Team* (admins only): add people (a generated passcode is shown once), change roles, reset a passcode, deactivate. Deactivating or demoting takes effect on their very next request. You can't demote/deactivate yourself, and the last active admin can't be removed. People change their own passcode under their account (top right).
 - **Display screen (projector/OBS)** → Admin → *Event tools* → *Generate display link* (view-only, 30 days). Treat it like a password.
 
 ## 5. Degradation: what visitors see
@@ -77,7 +83,7 @@ signs everyone out, rotating `VISITOR_COOKIE_SECRET` makes visitors start fresh 
 | Situation | Behaviour |
 |---|---|
 | Voice credits/limits reached, or voice disabled | Chat continues as **text only**. |
-| Daily AI request cap reached, or `CORA_MAINTENANCE_MODE=true` | Public page shows a **fallback panel** with the website, Telegram and contact links. |
+| Daily AI request cap reached, or maintenance mode is on (Settings, or forced by `CORA_MAINTENANCE_MODE=true`) | Public page shows a **fallback panel** with the website, Telegram and contact links. |
 | Visitor sends too fast | Friendly "please wait" with a retry time. |
 | A source fails to sync | Existing knowledge is **kept**; the failure shows in Admin → *Knowledge*. |
 | Mongo unreachable | Chat still answers; announcements fall back to the last known list; admin pages show a notice. |
@@ -88,7 +94,7 @@ Voice draws from the **same credit pool** the on-stage event mode uses. Before s
 1. Upgrade the ElevenLabs plan; confirm its concurrency limit and that the cloned voice may be used commercially.
 2. Set `BUDGET_TTS_MONTHLY_CHARS` and `BUDGET_STT_MONTHLY_REQUESTS` so a **reserve for event week stays untouched**.
 3. Configure Turnstile (voice stays off in production without it).
-4. Set `PUBLIC_VOICE_ENABLED=true` and redeploy. Watch the Admin overview *Service* card; at the cap, voice pauses by itself.
+4. Admin → *Settings* → switch **Public voice** on (no redeploy). Watch the Overview *Service* card and the usage figures on Settings; at the cap, voice pauses by itself. Switch it off the same way.
 
 ## 7. Event-day checklist (WCC, Nov 11–15)
 

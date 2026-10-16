@@ -21,7 +21,7 @@ function make(overrides: Partial<PublicGuardDeps> & { status?: ServiceStatus } =
       feedback: { visitor: [policy("fv")], ip: [] },
     },
     resolveVisitor: async () => visitor,
-    botCheckEnabled: false,
+    botCheckEnabled: async () => false,
     isHuman: async () => true,
     voiceRequiresBotCheck: false,
     ...rest,
@@ -64,14 +64,14 @@ describe("PublicGuard", () => {
   });
 
   it("fails closed for voice when a bot check is required but none is configured", async () => {
-    const { guard } = make({ voiceRequiresBotCheck: true, botCheckEnabled: false });
+    const { guard } = make({ voiceRequiresBotCheck: true, botCheckEnabled: async () => false });
     const denied = await guard.check(request, "stt");
     expect(denied.ok).toBe(false);
     if (!denied.ok) expect((await body(denied.response)).code).toBe("VOICE_UNAVAILABLE");
   });
 
   it("demands human verification when the bot check is on and the visitor hasn't passed it", async () => {
-    const { guard } = make({ botCheckEnabled: true, isHuman: async () => false });
+    const { guard } = make({ botCheckEnabled: async () => true, isHuman: async () => false });
     const denied = await guard.check(request, "chat");
     expect(denied.ok).toBe(false);
     if (!denied.ok) {
@@ -110,13 +110,27 @@ describe("PublicGuard", () => {
   });
 
   it("describe() reports the tier, effective voice availability and verification state", async () => {
-    const { guard } = make({ botCheckEnabled: true, isHuman: async () => false, voiceRequiresBotCheck: true });
+    const { guard } = make({ botCheckEnabled: async () => true, isHuman: async () => false, voiceRequiresBotCheck: true });
     expect(await guard.describe(visitor)).toEqual({
       tier: "full",
       voiceAvailable: true,
       verification: { required: true, verified: false },
     });
-    const noBot = make({ voiceRequiresBotCheck: true, botCheckEnabled: false });
+    const noBot = make({ voiceRequiresBotCheck: true, botCheckEnabled: async () => false });
     expect((await noBot.guard.describe(visitor)).voiceAvailable).toBe(false);
+  });
+
+  it("stops demanding the human check the moment an admin switches it off — and then blocks voice in production", async () => {
+    let on = true;
+    const { guard } = make({ botCheckEnabled: async () => on, isHuman: async () => false, voiceRequiresBotCheck: true });
+    const blocked = await guard.check(request, "chat");
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) expect((await body(blocked.response)).code).toBe("VERIFICATION_REQUIRED");
+
+    on = false;
+    expect((await guard.check(request, "chat")).ok).toBe(true); // text chat flows (rate limits still apply)
+    const voice = await guard.check(request, "tts", { cost: 10 });
+    expect(voice.ok).toBe(false); // voice fails closed without a human check in production
+    if (!voice.ok) expect((await body(voice.response)).code).toBe("VOICE_UNAVAILABLE");
   });
 });

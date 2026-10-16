@@ -20,8 +20,8 @@ export interface PublicGuardDeps {
   budget: BudgetGate;
   policies: Record<PublicRequestKind, { visitor: RatePolicy[]; ip: RatePolicy[] }>;
   resolveVisitor: () => Promise<Visitor>;
-  /** True when a human-verification provider is configured. */
-  botCheckEnabled: boolean;
+  /** True when the human check is currently in force (keys configured AND not switched off by an admin). */
+  botCheckEnabled: () => Promise<boolean>;
   isHuman: (visitor: Visitor) => Promise<boolean>;
   /** Fail closed for voice if there is no bot check at all (production default). */
   voiceRequiresBotCheck: boolean;
@@ -50,16 +50,17 @@ export class PublicGuard {
     const ip = getClientIp(request.headers);
     const isAi = AI_KINDS.has(kind);
     const isVoice = kind === "tts" || kind === "stt";
+    const botCheckOn = await this.deps.botCheckEnabled();
 
     if (isAi) {
       const status = await this.deps.budget.status();
       if (status.tier === "offline") {
         return this.deny(apiError(503, "OFFLINE", "CORA is taking a short break. Please check back soon."));
       }
-      if (isVoice && (!status.voiceAvailable || (this.deps.voiceRequiresBotCheck && !this.deps.botCheckEnabled))) {
+      if (isVoice && (!status.voiceAvailable || (this.deps.voiceRequiresBotCheck && !botCheckOn))) {
         return this.deny(apiError(503, "VOICE_UNAVAILABLE", "Voice isn't available right now — you can still type."));
       }
-      if (this.deps.botCheckEnabled && !(await this.deps.isHuman(visitor))) {
+      if (botCheckOn && !(await this.deps.isHuman(visitor))) {
         return this.deny(apiError(403, "VERIFICATION_REQUIRED", "Please complete the quick check to continue."));
       }
     }
@@ -86,13 +87,14 @@ export class PublicGuard {
     verification: { required: boolean; verified: boolean };
   }> {
     const status = await this.deps.budget.status();
-    const voiceAvailable = status.voiceAvailable && !(this.deps.voiceRequiresBotCheck && !this.deps.botCheckEnabled);
+    const botCheckOn = await this.deps.botCheckEnabled();
+    const voiceAvailable = status.voiceAvailable && !(this.deps.voiceRequiresBotCheck && !botCheckOn);
     return {
       tier: status.tier,
       voiceAvailable,
       verification: {
-        required: this.deps.botCheckEnabled,
-        verified: this.deps.botCheckEnabled ? await this.deps.isHuman(visitor) : true,
+        required: botCheckOn,
+        verified: botCheckOn ? await this.deps.isHuman(visitor) : true,
       },
     };
   }

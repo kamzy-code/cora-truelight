@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isProduction } from "@/src/config/env";
 import { DISPLAY_COOKIE, DISPLAY_TTL_DAYS, isValidDisplayToken } from "@/src/server/auth/displayKey";
+import { can } from "@/src/server/auth/permissions";
 import { readSessionToken, sessionCookieName } from "@/src/server/auth/session";
 
 /**
@@ -41,6 +42,12 @@ export async function proxy(request: NextRequest) {
   const displayAllowed =
     (pathname === "/display" || (pathname === "/api/library" && request.method === "GET")) &&
     isValidDisplayToken(request.cookies.get(DISPLAY_COOKIE)?.value);
+
+  // Signed in, but is this role even allowed on the event pages? (Editors manage content, not the stage.)
+  // Role in the cookie can be a few minutes stale, so this is only an early filter — handlers re-check the live role.
+  if (session && (pathname.startsWith("/operator") || pathname.startsWith("/display")) && !can(session.role, "operator")) {
+    return NextResponse.redirect(new URL("/admin", request.url));
+  }
 
   if (session || displayAllowed) return NextResponse.next();
 

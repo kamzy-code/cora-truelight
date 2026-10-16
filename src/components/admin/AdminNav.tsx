@@ -10,7 +10,21 @@ const LINKS = [
   { href: "/admin/reports", label: "Reports" },
 ];
 
-export function AdminNav({ email, role, showEventTools }: { email: string; role: string; showEventTools: boolean }) {
+export function AdminNav({
+  email,
+  role,
+  showEventTools,
+  showSettings,
+  showTeam,
+  hasAccount,
+}: {
+  email: string;
+  role: string;
+  showEventTools: boolean;
+  showSettings: boolean;
+  showTeam: boolean;
+  hasAccount: boolean;
+}) {
   const pathname = usePathname();
   const router = useRouter();
 
@@ -20,7 +34,12 @@ export function AdminNav({ email, role, showEventTools }: { email: string; role:
     router.refresh();
   }
 
-  const links = showEventTools ? [...LINKS, { href: "/admin/events", label: "Event tools" }] : LINKS;
+  const links = [
+    ...LINKS,
+    ...(showTeam ? [{ href: "/admin/team", label: "Team" }] : []),
+    ...(showSettings ? [{ href: "/admin/settings", label: "Settings" }] : []),
+    ...(showEventTools ? [{ href: "/admin/events", label: "Event tools" }] : []),
+  ];
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
       <div className="flex items-center gap-6">
@@ -42,7 +61,14 @@ export function AdminNav({ email, role, showEventTools }: { email: string; role:
       </div>
       <div className="flex items-center gap-3 text-xs text-muted">
         <span>
-          {email} · {role}
+          {hasAccount ? (
+            <Link href="/admin/account" className="hover:text-text">
+              {email}
+            </Link>
+          ) : (
+            email
+          )}{" "}
+          · {role}
         </span>
         <button type="button" onClick={signOut} className="hover:text-text">
           Sign out

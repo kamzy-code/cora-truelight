@@ -9,11 +9,11 @@ export async function POST(request: Request) {
   const parsed = chatVerifySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return apiError(400, "BAD_REQUEST", "Invalid request body.");
 
-  const { publicGuard, botVerifier } = getContainer();
+  const { publicGuard, botVerifier, humanCheckActive } = getContainer();
   const guard = await publicGuard.check(request, "verify");
   if (!guard.ok) return guard.response;
 
-  if (!botVerifier.enabled) return NextResponse.json({ verified: true });
+  if (!(await humanCheckActive())) return NextResponse.json({ verified: true });
   if (!(await botVerifier.verify(parsed.data.token, guard.ip))) {
     return apiError(403, "VERIFICATION_REQUIRED", "That check didn't pass — please try again.");
   }

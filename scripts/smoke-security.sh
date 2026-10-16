@@ -4,6 +4,7 @@
 #   npm run dev            # in one terminal (MongoDB running too)
 #   npm run smoke:security # in another
 #
+# Run it against a scratch database (MONGODB_DB=cora_scratch npm run dev) — it makes no data changes, but be careful what you point tests at.
 # Prints PASS/FAIL per check and exits non-zero if any fail. It signs in with the dev
 # passcode (read from the "Dev passcode" comment in .env.local, or $ADMIN_PASSCODE).
 # Sign-in attempts are rate limited (5 per 10 minutes per IP), and this script uses 2 — so don't
@@ -25,13 +26,15 @@ code() { curl -s -o /dev/null -w "%{http_code}" "$@"; }
 curl -s -o /dev/null -m 5 "$B/api/health" || { echo "Server not reachable at $B — start it with: npm run dev"; exit 2; }
 
 echo "1. Signed out: protected pages redirect to sign-in"
-for p in /operator /display /admin /admin/knowledge; do check "$p -> 307" 307 "$(code "$B$p")"; done
+for p in /operator /display /admin /admin/knowledge /admin/settings /admin/team /admin/account; do check "$p -> 307" 307 "$(code "$B$p")"; done
 
 echo "2. Signed out: protected APIs refuse"
-for spec in "GET /api/library" "GET /api/audio-files" "GET /api/live-ai/history" "GET /api/admin/announcements" "GET /api/admin/knowledge" "GET /api/admin/reports" "GET /api/admin/health"; do
+for spec in "GET /api/library" "GET /api/audio-files" "GET /api/live-ai/history" "GET /api/admin/announcements" "GET /api/admin/knowledge" "GET /api/admin/reports" "GET /api/admin/health" "GET /api/admin/settings" "GET /api/admin/team"; do
   set -- $spec; check "$1 $2 -> 401" 401 "$(code -X "$1" "$B$2")"; done
-for spec in "POST /api/conversations" "POST /api/responses" "POST /api/live-ai/ask" "POST /api/live-ai/speak" "POST /api/admin/announcements" "POST /api/admin/knowledge/sync" "POST /api/admin/display-link"; do
+for spec in "POST /api/conversations" "POST /api/responses" "POST /api/live-ai/ask" "POST /api/live-ai/speak" "POST /api/admin/announcements" "POST /api/admin/knowledge/sync" "POST /api/admin/display-link" "POST /api/admin/team" "POST /api/admin/account/passcode"; do
   set -- $spec; check "$1 $2 -> 401" 401 "$(code -X "$1" "$B$2" -H "$H" -d '{}')"; done
+
+check "PATCH /api/admin/settings -> 401" 401 "$(code -X PATCH "$B/api/admin/settings" -H "$H" -d '{"voiceEnabled":true}')"
 
 echo "3. Public surface stays open (and hardened)"
 check "/ -> 200" 200 "$(code "$B/")"
@@ -53,9 +56,12 @@ check "right passcode -> 200" 200 "$(code -c "$JAR" -X POST "$B/api/admin/auth/p
 check "session cookie is HttpOnly" 1 "$(grep -c '^#HttpOnly_.*cora_admin' "$JAR")"
 
 echo "6. Signed in as admin"
-for p in /operator /display /admin /admin/knowledge /admin/announcements /admin/reports /admin/events; do check "$p -> 200" 200 "$(code -b "$JAR" "$B$p")"; done
+for p in /operator /display /admin /admin/knowledge /admin/announcements /admin/reports /admin/events /admin/settings /admin/team; do check "$p -> 200" 200 "$(code -b "$JAR" "$B$p")"; done
 check "GET /api/library -> 200" 200 "$(code -b "$JAR" "$B/api/library")"
 check "GET /api/admin/health -> 200" 200 "$(code -b "$JAR" "$B/api/admin/health")"
+check "GET /api/admin/settings -> 200" 200 "$(code -b "$JAR" "$B/api/admin/settings")"
+check "GET /api/admin/team -> 200" 200 "$(code -b "$JAR" "$B/api/admin/team")"
+check "cross-origin PATCH settings with a valid cookie -> 403" 403 "$(code -b "$JAR" -X PATCH "$B/api/admin/settings" -H "$H" -H "Origin: https://evil.example" -d '{"voiceEnabled":false}')"
 
 echo "7. Cross-site request protection"
 check "cross-origin POST with a valid cookie -> 403" 403 "$(code -b "$JAR" -X POST "$B/api/admin/display-link" -H 'Origin: https://evil.example')"

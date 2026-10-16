@@ -14,6 +14,9 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
         email={session.email}
         role={session.role}
         showEventTools={can(session.role, "operator")}
+        showSettings={can(session.role, "settings")}
+        showTeam={can(session.role, "team")}
+        hasAccount={Boolean(session.uid)}
       />
       <div className="flex-1">{children}</div>
     </div>

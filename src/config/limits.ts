@@ -54,3 +54,8 @@ export function getBudgetCaps() {
 export function getLoginPolicies(): RatePolicy[] {
   return [policy("login_ip_short", 5, 600), policy("login_ip_day", 30, 86_400)];
 }
+
+/** Per-USERNAME sign-in limit, on top of the per-IP one: stops a spread-out attack on one person's passcode. */
+export function getUserLoginPolicies(): RatePolicy[] {
+  return [policy("login_user_short", 5, 600)];
+}

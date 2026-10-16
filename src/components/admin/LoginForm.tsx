@@ -13,7 +13,8 @@ export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = params.get("next") ?? "/admin";
-  const [providers, setProviders] = useState<{ google: boolean; passcode: boolean } | null>(null);
+  const [providers, setProviders] = useState<{ google: boolean; passcode: boolean; team: boolean } | null>(null);
+  const [username, setUsername] = useState("");
   const [passcode, setPasscode] = useState("");
   const [error, setError] = useState<string | null>(ERRORS[params.get("error") ?? ""] ?? null);
   const [busy, setBusy] = useState(false);
@@ -25,7 +26,7 @@ export function LoginForm() {
         if (body.session) router.replace(next);
         else setProviders(body.providers);
       })
-      .catch(() => setProviders({ google: false, passcode: false }));
+      .catch(() => setProviders({ google: false, passcode: false, team: false }));
   }, [router, next]);
 
   async function submitPasscode(e: FormEvent) {
@@ -36,7 +37,7 @@ export function LoginForm() {
       const res = await fetch("/api/admin/auth/passcode", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ passcode }),
+        body: JSON.stringify({ username: username.trim() || undefined, passcode }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? "Sign-in failed.");
@@ -50,7 +51,8 @@ export function LoginForm() {
 
   if (!providers) return <p className="text-center text-sm text-muted">Loading…</p>;
 
-  const none = !providers.google && !providers.passcode;
+  const showPasscodeForm = providers.passcode || providers.team;
+  const none = !providers.google && !showPasscodeForm;
   return (
     <div className="flex flex-col gap-4">
       {providers.google && (
@@ -61,8 +63,18 @@ export function LoginForm() {
           Continue with Google
         </a>
       )}
-      {providers.passcode && (
+      {showPasscodeForm && (
         <form onSubmit={submitPasscode} className="flex flex-col gap-2">
+          {providers.team && (
+            <input
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder={providers.passcode ? "Username (blank for the shared event passcode)" : "Username"}
+              autoComplete="username"
+              autoCapitalize="none"
+              className="rounded-full border border-white/10 bg-white/[0.02] px-4 py-2.5 text-sm placeholder:text-muted focus:border-primary/60 focus:outline-none"
+            />
+          )}
           <input
             type="password"
             value={passcode}
@@ -76,7 +88,7 @@ export function LoginForm() {
             disabled={busy || !passcode}
             className="rounded-full border border-white/10 px-4 py-2.5 text-sm hover:border-primary/60 disabled:opacity-40"
           >
-            {busy ? "Signing in…" : "Sign in with passcode"}
+            {busy ? "Signing in…" : "Sign in"}
           </button>
         </form>
       )}

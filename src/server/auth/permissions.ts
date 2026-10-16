@@ -11,10 +11,12 @@ export type Permission =
   | "knowledge" // knowledge sources & sync
   | "announcements"
   | "feedback"
-  | "users"; // sessions/devices: display links
+  | "users" // sessions/devices: display links
+  | "settings" // live service switches and spend caps
+  | "team"; // managing who can sign in
 
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
-  admin: ["operator", "display", "knowledge", "announcements", "feedback", "users"],
+  admin: ["operator", "display", "knowledge", "announcements", "feedback", "users", "settings", "team"],
   editor: ["knowledge", "announcements", "feedback"],
 };
 

@@ -1,21 +1,9 @@
 import type { CounterStore } from "@/src/server/counters/CounterStore";
+import type { RuntimeSettings, SettingsReader } from "@/src/settings/types";
 
 /** full: everything on · text_only: voice paused · offline: AI paused, show the static fallback. */
 export type ServiceTier = "full" | "text_only" | "offline";
 export type MeteredResource = "llm" | "tts" | "stt";
-
-export interface BudgetCaps {
-  llmRequestsPerDay: number;
-  ttsCharsPerMonth: number;
-  sttRequestsPerMonth: number;
-}
-
-export interface BudgetSwitches {
-  /** Manual master switch — flips the whole public AI to the fallback (e.g. mid-incident). */
-  maintenance: boolean;
-  /** PUBLIC_VOICE_ENABLED — voice ships off until the ElevenLabs plan can carry it. */
-  voiceEnabled: boolean;
-}
 
 export interface ServiceStatus {
   tier: ServiceTier;
@@ -34,34 +22,39 @@ const MONTH_SECONDS = 31 * DAY_SECONDS;
 export class ServiceBudget {
   constructor(
     private readonly counters: CounterStore,
-    private readonly caps: BudgetCaps,
-    private readonly switches: BudgetSwitches,
+    private readonly settings: SettingsReader,
     private readonly now: () => Date = () => new Date()
   ) {}
 
   async status(): Promise<ServiceStatus> {
-    if (this.switches.maintenance || (await this.exhausted("llm"))) {
+    const settings = await this.settings.current();
+    if (settings.maintenance || (await this.exhausted("llm", settings))) {
       return { tier: "offline", voiceAvailable: false };
     }
     const voiceAvailable =
-      this.switches.voiceEnabled && !(await this.exhausted("tts")) && !(await this.exhausted("stt"));
+      settings.voiceEnabled && !(await this.exhausted("tts", settings)) && !(await this.exhausted("stt", settings));
     return { tier: voiceAvailable ? "full" : "text_only", voiceAvailable };
   }
 
   /** Counts `amount` against the resource; false once its cap is passed (the caller must not make the paid call). */
   async reserve(resource: MeteredResource, amount = 1): Promise<boolean> {
+    const settings = await this.settings.current();
     const total = await this.counters.increment(this.key(resource), amount, this.ttl(resource));
-    return total <= this.cap(resource);
+    return total <= this.cap(resource, settings);
   }
 
-  private async exhausted(resource: MeteredResource): Promise<boolean> {
-    return (await this.counters.get(this.key(resource))) >= this.cap(resource);
+  /** How much of each budget has been used in the current day/month — for the admin Settings page. */
+  async usage(): Promise<Record<MeteredResource, number>> {
+    const [llm, tts, stt] = await Promise.all((["llm", "tts", "stt"] as const).map((r) => this.counters.get(this.key(r))));
+    return { llm, tts, stt };
   }
 
-  private cap(resource: MeteredResource): number {
-    return { llm: this.caps.llmRequestsPerDay, tts: this.caps.ttsCharsPerMonth, stt: this.caps.sttRequestsPerMonth }[
-      resource
-    ];
+  private async exhausted(resource: MeteredResource, settings: RuntimeSettings): Promise<boolean> {
+    return (await this.counters.get(this.key(resource))) >= this.cap(resource, settings);
+  }
+
+  private cap(resource: MeteredResource, settings: RuntimeSettings): number {
+    return { llm: settings.caps.llmRequestsPerDay, tts: settings.caps.ttsCharsPerMonth, stt: settings.caps.sttRequestsPerMonth }[resource];
   }
 
   private ttl(resource: MeteredResource): number {
