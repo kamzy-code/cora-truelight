@@ -61,7 +61,7 @@ describe("KnowledgeRetriever", () => {
   const indexReturning = (hits: SearchHit[]): VectorIndex => ({
     ensure: async () => {}, upsert: async () => {}, remove: async () => {}, reset: async () => {}, search: async () => hits,
   });
-  const config = { minScore: 0.5, topK: 2, reviewedBoost: 0.05 };
+  const config = { minScore: 0.5, topK: 2, reviewedBoost: 0.05, reservedReviewed: 1 };
 
   it("returns nothing when no hit clears the score floor — the 'not in the knowledge base' signal", async () => {
     const r = new KnowledgeRetriever(new FakeEmbedder(), indexReturning([{ score: 0.49, metadata: meta("weak", "standard") }]), config);

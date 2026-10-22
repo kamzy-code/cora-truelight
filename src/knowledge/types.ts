@@ -55,9 +55,12 @@ export interface DocumentSource {
 }
 
 export interface Chunker {
-  /** Changing this string re-processes every document (it is part of the content hash). */
-  readonly id: string;
-  chunk(text: string): Promise<string[]>;
+  /**
+   * Identity of the chunking applied to this KIND of document. It is part of the content hash, so changing
+   * how one kind is chunked re-processes only that kind — not the whole knowledge base.
+   */
+  idFor(kind: DocumentKind): string;
+  chunk(text: string, kind: DocumentKind): Promise<string[]>;
 }
 
 export interface Embedder {
@@ -72,7 +75,8 @@ export interface VectorIndex {
   ensure(dimension: number): Promise<void>;
   upsert(records: ChunkRecord[]): Promise<void>;
   remove(ids: string[]): Promise<void>;
-  search(vector: number[], topK: number): Promise<SearchHit[]>;
+  /** `filter` narrows by stored metadata (e.g. `{ priority: "reviewed" }`). */
+  search(vector: number[], topK: number, filter?: Record<string, unknown>): Promise<SearchHit[]>;
   /** Drops the whole index (used by --rebuild). */
   reset(): Promise<void>;
 }

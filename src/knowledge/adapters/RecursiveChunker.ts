@@ -1,8 +1,7 @@
 import { MDocument } from "@mastra/rag";
-import type { Chunker } from "@/src/knowledge/types";
 
 /** Recursive character splitting via @mastra/rag — small overlapping chunks keep each retrieved passage focused. */
-export class RecursiveChunker implements Chunker {
+export class RecursiveChunker {
   readonly id: string;
 
   constructor(

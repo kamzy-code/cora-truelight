@@ -24,7 +24,7 @@ Tick these off in order. Target: **public text chat live**, voice **off**. Detai
   - A network change takes a minute or two to apply. `bad auth` = reached Atlas but the user/password is wrong; a timeout = network access.
 - [ ] **Turso**: create **two** databases (memory, vectors); copy both `libsql://…` URLs and create a token for each
 - [ ] **Upstash Redis**: copy REST URL + token
-- [ ] Add some credit to **OpenRouter**
+- [ ] Add credit to **OpenRouter** — **required**: a balance of $0 returns HTTP 402 and CORA cannot answer anyone. $5–10 covers thousands of answers (a full day of heavy testing here cost about $0.15)
 
 ## 3 · Prepare the data once, from your laptop
 Copy `.env.production.example` → `.env.production.local` and fill it in (it's gitignored). Then, in order:
@@ -34,7 +34,9 @@ Copy `.env.production.example` → `.env.production.local` and fill it in (it's 
 - [ ] **Calibrate** and put the suggested value in `KB_MIN_SCORE`:
   `npx tsx --env-file=.env.production.local scripts/calibrate-retrieval.ts`
   *(skipping this makes CORA answer "I'm not sure" to everything — hosted scores run lower than local ones)*
-- [ ] Create your admin (prints a passcode **once**):
+- [ ] If Atlas wasn't reachable during the index build, copy the local sync status into Mongo once (avoids a 30-minute re-embed):
+  `npx tsx --env-file=.env.production.local scripts/migrate-manifest.ts`
+- [ ] Create your admin (prints a passcode **once** — run it in your own terminal so it never lands in a chat or log):
   `npx tsx --env-file=.env.production.local scripts/create-user.ts --name "Your Name" --username yourname --role admin`
 - [ ] **Go/no-go gate** — the live checks against the real hosted setup (it deletes its own test conversations afterwards):
   `npx tsx --env-file=.env.production.local scripts/eval-chat.ts`  → every case must pass (currently 22/22)

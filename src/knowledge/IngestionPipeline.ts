@@ -124,18 +124,18 @@ export class IngestionPipeline {
     return run;
   }
 
-  /** Includes chunker + embedder identity so changing either re-processes everything. */
+  /** Includes this kind's chunker identity + the embedder's, so changing either re-processes only what it affects. */
   private hashOf(doc: SourceDocument): string {
     return createHash("sha256")
       .update(
-        JSON.stringify([doc.title, doc.text, doc.kind, doc.priority, doc.url ?? "", this.deps.chunker.id, this.deps.embedder.id])
+        JSON.stringify([doc.title, doc.text, doc.kind, doc.priority, doc.url ?? "", this.deps.chunker.idFor(doc.kind), this.deps.embedder.id])
       )
       .digest("hex");
   }
 
   private async indexDocument(doc: SourceDocument, hash: string, previousChunkCount: number): Promise<number> {
     const { chunker, index } = this.deps;
-    const pieces = (await chunker.chunk(doc.text)).filter((p) => p.trim().length > 0);
+    const pieces = (await chunker.chunk(doc.text, doc.kind)).filter((p) => p.trim().length > 0);
     if (pieces.length === 0) throw new Error("document has no extractable text");
 
     // The title rides along into the embedding so a chunk is findable by what it's *about*, not just its body.

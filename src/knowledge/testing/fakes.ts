@@ -14,7 +14,10 @@ import { EMPTY_MANIFEST } from "@/src/knowledge/types";
 /** In-memory test doubles for the knowledge ports. */
 
 export class FakeChunker implements Chunker {
-  readonly id = "fake-chunker";
+  constructor(private readonly id = "fake-chunker") {}
+  idFor(): string {
+    return this.id;
+  }
   async chunk(text: string): Promise<string[]> {
     return text.split(/\n\n+/).map((s) => s.trim()).filter(Boolean);
   }

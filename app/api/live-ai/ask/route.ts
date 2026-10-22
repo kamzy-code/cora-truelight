@@ -18,6 +18,7 @@ export async function POST(request: Request) {
     const agent = mastra.getAgent("cora");
     const result = await agent.generate(parsed.data.question, {
       memory: { thread: LIVE_AI_THREAD, resource: LIVE_AI_RESOURCE },
+      modelSettings: { maxOutputTokens: 600 }, // 2-4 spoken sentences; bounds the cost and the provider's balance check
     });
     return NextResponse.json({ answer: result.text });
   } catch (error) {

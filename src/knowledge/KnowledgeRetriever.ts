@@ -6,6 +6,8 @@ export interface RetrieverConfig {
   topK: number;
   /** Added to a reviewed passage's score so verified facts outrank equally-relevant extracted text. */
   reviewedBoost: number;
+  /** Slots held for the best reviewed passages (those above the floor) whatever else scores higher. Keep below topK. */
+  reservedReviewed: number;
 }
 
 export interface Passage {
@@ -31,11 +33,17 @@ export class KnowledgeRetriever {
 
   async search(query: string): Promise<Passage[]> {
     const [vector] = await this.embedder.embed([query]);
-    // Over-fetch: the reviewed boost and score floor are applied after, so extra candidates are needed to rank from.
-    const hits = await this.index.search(vector, this.config.topK * 3);
+    // Two searches, merged. The general one over-fetches (the reviewed boost and score floor apply afterwards). The
+    // reviewed-only one guarantees that staff-verified passages are always candidates: a few hundred sermon posts or
+    // a verbose website page can otherwise crowd a short, authoritative fact out of the top results.
+    const [general, reviewed] = await Promise.all([
+      this.index.search(vector, this.config.topK * 3),
+      this.index.search(vector, this.config.topK, { priority: "reviewed" }),
+    ]);
+    const hits = [...reviewed, ...general];
 
     const seen = new Set<string>();
-    return hits
+    const ranked = hits
       .filter((h) => h.score >= this.config.minScore)
       .map((h) => ({
         text: h.metadata.text,
@@ -45,8 +53,13 @@ export class KnowledgeRetriever {
         score: h.score,
       }))
       .sort((a, b) => this.rank(b) - this.rank(a))
-      .filter((p) => (seen.has(p.text) ? false : (seen.add(p.text), true)))
-      .slice(0, this.config.topK);
+      .filter((p) => (seen.has(p.text) ? false : (seen.add(p.text), true)));
+
+    // Hold slots for the best verified passages first, then fill the rest by rank — so a verified fact is in the
+    // answer's evidence even when enough higher-scoring website/sermon text exists to fill every slot on its own.
+    const reserved = ranked.filter((p) => p.reviewed).slice(0, Math.min(this.config.reservedReviewed, this.config.topK));
+    const rest = ranked.filter((p) => !reserved.includes(p)).slice(0, this.config.topK - reserved.length);
+    return [...reserved, ...rest].sort((a, b) => this.rank(b) - this.rank(a));
   }
 
   private rank(p: Passage): number {

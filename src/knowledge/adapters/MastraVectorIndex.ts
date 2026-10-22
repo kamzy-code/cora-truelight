@@ -2,6 +2,9 @@ import type { MastraVector } from "@mastra/core/vector";
 import type { ChunkMetadata, ChunkRecord, SearchHit, VectorIndex } from "@/src/knowledge/types";
 
 /** Adapts any Mastra vector store (LibSQL locally, MongoDB Atlas in the cloud) to the VectorIndex port. */
+/** Mastra types its metadata filter strictly; ours is a plain record of the equality filters we use. */
+type QueryFilter = NonNullable<Parameters<MastraVector["query"]>[0]["filter"]>;
+
 export class MastraVectorIndex implements VectorIndex {
   constructor(
     private readonly store: MastraVector,
@@ -37,8 +40,8 @@ export class MastraVectorIndex implements VectorIndex {
     await this.store.deleteVectors({ indexName: this.indexName, ids });
   }
 
-  async search(vector: number[], topK: number): Promise<SearchHit[]> {
-    const results = await this.store.query({ indexName: this.indexName, queryVector: vector, topK });
+  async search(vector: number[], topK: number, filter?: Record<string, unknown>): Promise<SearchHit[]> {
+    const results = await this.store.query({ indexName: this.indexName, queryVector: vector, topK, ...(filter ? { filter: filter as QueryFilter } : {}) });
     return results.map((r) => ({ score: r.score, metadata: r.metadata as unknown as ChunkMetadata }));
   }
 

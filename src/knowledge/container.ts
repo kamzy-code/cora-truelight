@@ -5,6 +5,8 @@ import { createEmbedder } from "@/src/knowledge/embedderFactory";
 import { FileManifestStore } from "@/src/knowledge/adapters/FileManifestStore";
 import { MastraVectorIndex } from "@/src/knowledge/adapters/MastraVectorIndex";
 import { MongoManifestStore } from "@/src/knowledge/adapters/MongoManifestStore";
+import { KindAwareChunker } from "@/src/knowledge/adapters/KindAwareChunker";
+import { MarkdownSectionChunker } from "@/src/knowledge/adapters/MarkdownSectionChunker";
 import { RecursiveChunker } from "@/src/knowledge/adapters/RecursiveChunker";
 import { IngestionPipeline } from "@/src/knowledge/IngestionPipeline";
 import { KnowledgeRetriever } from "@/src/knowledge/KnowledgeRetriever";
@@ -25,6 +27,11 @@ export interface Knowledge {
 /** Scores are specific to the embedding model: measured local (bge-small) relevant 0.64-0.82 / irrelevant 0.50-0.59; hosted (text-embedding-3-small) relevant ~0.5 / irrelevant ~0.06. Run `npm run knowledge:calibrate` and set KB_MIN_SCORE for your real data. */
 const LOCAL_DEFAULT_MIN_SCORE = 0.62;
 const HOSTED_DEFAULT_MIN_SCORE = 0.35;
+
+function buildChunker() {
+  const recursive = new RecursiveChunker();
+  return new KindAwareChunker({ reviewed: new MarkdownSectionChunker(new RecursiveChunker(300, 30)) }, recursive);
+}
 
 function buildManifest(): ManifestStore {
   return process.env.INGEST_MANIFEST === "mongo"
@@ -54,9 +61,10 @@ function build(): Knowledge {
     minScore: floatEnv("KB_MIN_SCORE", embedder.id.startsWith("openrouter") ? HOSTED_DEFAULT_MIN_SCORE : LOCAL_DEFAULT_MIN_SCORE),
     topK: intEnv("KB_TOP_K", 5),
     reviewedBoost: 0.05,
+    reservedReviewed: 3,
   });
   const createPipeline = (log?: (message: string) => void) =>
-    new IngestionPipeline({ chunker: new RecursiveChunker(), embedder, index, manifest, log });
+    new IngestionPipeline({ chunker: buildChunker(), embedder, index, manifest, log });
   return { embedder, index, manifest, retriever, syncTrigger: buildSyncTrigger(createPipeline), createPipeline };
 }
 
