@@ -312,7 +312,7 @@ upgrade; directions for both the church and the WCC venue use the *address* (not
 | Add/remove someone who can sign in, reset a passcode | Admin → **Team**; first admin on a new deployment: `npm run admin:create-user` |
 | Change CORA's tone or rules | `src/mastra/instructions.ts` → then `npm run eval:chat` |
 | Change the name, tagline, welcome text, fallback links | `src/config/cora.ts` |
-| Add or correct an official fact | Add/edit a file in `knowledge/reviewed/` → `npm run knowledge:sync` |
+| Add or correct an official fact | Add/edit a **Markdown** file in `knowledge/reviewed/` (convert Word/PDF first; originals go in `knowledge/originals/`) → `npm run knowledge:sync` |
 | Announce a schedule change | Admin → Announcements (no code) |
 | Make limits stricter/looser | Env vars `RATE_*` / `BUDGET_*` (see `.env.example`), defaults in `src/config/limits.ts` |
 | Switch the AI model | `LIVE_AI_MODEL` in `.env.local` → `npm run eval:chat` |

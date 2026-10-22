@@ -10,6 +10,7 @@ This is the verified, authoritative source for where the church is. If any other
 
 - Church address: Wesley Building, 289 Okigwe Rd, Adjacent Access Bank Orji, Owerri, Imo State, Nigeria.
 - Landmark: the church is adjacent to Access Bank, Orji.
+- Directions to the church (Google Maps): https://www.google.com/maps/dir/?api=1&destination=Wesley+Building%2C+289+Okigwe+Rd%2C+Adjacent+Access+Bank+Orji%2C+Owerri%2C+Imo+State%2C+Nigeria
 
 ## Getting directions to the church
 

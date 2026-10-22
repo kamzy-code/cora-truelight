@@ -97,6 +97,18 @@ describe("IngestionPipeline", () => {
     expect(index.records.has("f1#0")).toBe(true); // preserved despite flaky failure
   });
 
+  it("leaves documents alone for a source that is simply not part of this run", async () => {
+    const files = new StaticSource("files", [doc("f1", "uploaded text", "files")]);
+    const reviewed = new StaticSource("reviewed", [doc("r1", "reviewed text", "reviewed")]);
+    await build().run([files, reviewed]);
+
+    // A later run on a machine that has no `files` source at all (e.g. CI) must not remove its documents.
+    const run = await build().run([reviewed]);
+    expect(run.counts.removed).toBe(0);
+    expect(index.records.has("f1#0")).toBe(true);
+    expect(manifest.manifest.entries.f1).toBeDefined();
+  });
+
   it("re-embeds everything when the embedder identity changes", async () => {
     const source = new StaticSource("s1", [doc("a", "x")]);
     await build().run([source]);

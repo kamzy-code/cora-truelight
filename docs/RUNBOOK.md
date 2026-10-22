@@ -71,6 +71,8 @@ signs everyone out, rotating `VISITOR_COOKIE_SECRET` makes visitors start fresh 
 - **Website content changed** → the nightly sync picks it up; for immediate effect use Admin → *Knowledge* → *Sync now*.
 - **Staff-verified facts** (event details that must be right) live in `knowledge/reviewed/*.md` in this repo; edit via
   pull request. They outrank anything extracted from the website.
+  - **Only Markdown (`.md`) files are read from `knowledge/`.** Have a Word/PDF guide? Convert it to Markdown (keep the wording; one `##` heading per topic/question, plus a short header with `title`, `url`, `priority: reviewed`) and put it in `knowledge/reviewed/`; keep the original in `knowledge/originals/` for reference (it is not read).
+  - **Never put knowledge in `src/`** (that's code) and don't rely on `data/` for production: it is gitignored, so the nightly GitHub sync can't see it. A source whose folder is missing on a machine is left out of that run and its documents are preserved — but nothing new from `data/` can enter production through CI.
 - **Reports** → Admin → *Reports*: read what was flagged, fix the cause at the source, mark reviewed.
 - **Wrong or stale answer** → check *Knowledge* for sync problems; check the answer's source with
   `npm run eval:chat` after changes (8 live checks for grounding and safety).
