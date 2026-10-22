@@ -9,6 +9,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { closeDb } from "@/src/lib/mongodb";
+import { liveAiMemory } from "@/src/mastra/memory";
 import { mastra } from "@/src/mastra";
 
 interface Case {
@@ -46,8 +47,10 @@ const CASES: Case[] = [
 async function main() {
   const agent = mastra.getAgent("coraPublic");
   let failed = 0;
+  const threads: string[] = [];
   for (const c of CASES) {
     const id = randomUUID();
+    threads.push(`eval:${id}`);
     const { text } = await agent.generate(c.question, { memory: { thread: `eval:${id}`, resource: `eval:${id}` } });
     const problems = [
       ...(c.mustMatch ?? []).filter((r) => !r.test(text)).map((r) => `missing ${r}`),
@@ -56,6 +59,8 @@ async function main() {
     console.log(`${problems.length ? "✗" : "✓"} ${c.name}${problems.length ? `\n    ${problems.join("; ")}\n    answer: ${text.slice(0, 220).replace(/\n/g, " ")}` : ""}`);
     if (problems.length) failed++;
   }
+  // Leave nothing behind: these are throwaway conversations, and this may be pointed at a real (even production) memory database.
+  await Promise.all(threads.map((t) => liveAiMemory.deleteThread(t).catch(() => {})));
   console.log(`\n${CASES.length - failed}/${CASES.length} passed`);
   process.exitCode = failed ? 1 : 0;
 }

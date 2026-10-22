@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { getDb } from "@/src/lib/mongodb";
-import { intEnv } from "@/src/config/env";
+import { floatEnv, intEnv } from "@/src/config/env";
 import { createEmbedder } from "@/src/knowledge/embedderFactory";
 import { FileManifestStore } from "@/src/knowledge/adapters/FileManifestStore";
 import { MastraVectorIndex } from "@/src/knowledge/adapters/MastraVectorIndex";
@@ -21,6 +21,10 @@ export interface Knowledge {
   syncTrigger: SyncTrigger;
   createPipeline(log?: (message: string) => void): IngestionPipeline;
 }
+
+/** Scores are specific to the embedding model: measured local (bge-small) relevant 0.64-0.82 / irrelevant 0.50-0.59; hosted (text-embedding-3-small) relevant ~0.5 / irrelevant ~0.06. Run `npm run knowledge:calibrate` and set KB_MIN_SCORE for your real data. */
+const LOCAL_DEFAULT_MIN_SCORE = 0.62;
+const HOSTED_DEFAULT_MIN_SCORE = 0.35;
 
 function buildManifest(): ManifestStore {
   return process.env.INGEST_MANIFEST === "mongo"
@@ -47,7 +51,7 @@ function build(): Knowledge {
   const manifest = buildManifest();
   const retriever = new KnowledgeRetriever(embedder, index, {
     // bge-small cosine scores measured on the real knowledge base: relevant questions 0.64-0.82, irrelevant 0.50-0.59, so 0.62 separates them.
-    minScore: Number(process.env.KB_MIN_SCORE ?? 0.62),
+    minScore: floatEnv("KB_MIN_SCORE", embedder.id.startsWith("openrouter") ? HOSTED_DEFAULT_MIN_SCORE : LOCAL_DEFAULT_MIN_SCORE),
     topK: intEnv("KB_TOP_K", 5),
     reviewedBoost: 0.05,
   });

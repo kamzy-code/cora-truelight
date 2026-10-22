@@ -19,22 +19,25 @@ Tick these off in order. Target: **public text chat live**, voice **off**. Detai
 - [ ] Private is right: the plan/docs describe the website repo's exposed credentials (no values, but don't advertise it).
 
 ## 2 · Create the free accounts / services
-- [ ] **MongoDB Atlas** (M0): create a DB user; Network Access → allow `0.0.0.0/0` (Vercel has no fixed IPs — rely on a long password); copy the `mongodb+srv://` string
+- [ ] **MongoDB Atlas** (M0): create a DB user (Database Access); Network Access → allow `0.0.0.0/0` (Vercel has no fixed IPs — rely on a long password); copy the `mongodb+srv://` string
+  - In the string, replace **both** placeholders **including their angle brackets**: `mongodb+srv://<username>:<db_password>@…` → `mongodb+srv://realuser:realpassword@…`. The username is the *Database Access* user, not your Atlas login or the cluster name. Special characters in the password (`@ : / ? # %`) must be percent-encoded (or pick a password with letters/digits only).
+  - A network change takes a minute or two to apply. `bad auth` = reached Atlas but the user/password is wrong; a timeout = network access.
 - [ ] **Turso**: create **two** databases (memory, vectors); copy both `libsql://…` URLs and create a token for each
 - [ ] **Upstash Redis**: copy REST URL + token
 - [ ] Add some credit to **OpenRouter**
 
 ## 3 · Prepare the data once, from your laptop
 Copy `.env.production.example` → `.env.production.local` and fill it in (it's gitignored). Then, in order:
-- [ ] Build the knowledge index (hosted embeddings → Turso):
+- [ ] Fill every `.env.production.local` value first — in particular `WEBSITE_REPO_PATH` (blank = no website content in the index) and the two secrets. A blank `KB_MIN_SCORE` is safe (falls back to a default) but calibrate anyway
+- [ ] Build the knowledge index (hosted embeddings → Turso). **Slow from far away: ~850 passages took ~25 minutes** — safe to leave running; later runs are incremental:
   `npx tsx --env-file=.env.production.local src/knowledge/cli.ts --rebuild`
 - [ ] **Calibrate** and put the suggested value in `KB_MIN_SCORE`:
   `npx tsx --env-file=.env.production.local scripts/calibrate-retrieval.ts`
   *(skipping this makes CORA answer "I'm not sure" to everything — hosted scores run lower than local ones)*
 - [ ] Create your admin (prints a passcode **once**):
   `npx tsx --env-file=.env.production.local scripts/create-user.ts --name "Your Name" --username yourname --role admin`
-- [ ] **Go/no-go gate** — 13 live checks against the real hosted setup:
-  `npx tsx --env-file=.env.production.local scripts/eval-chat.ts`  → must say `13/13 passed`
+- [ ] **Go/no-go gate** — the live checks against the real hosted setup (it deletes its own test conversations afterwards):
+  `npx tsx --env-file=.env.production.local scripts/eval-chat.ts`  → every case must pass (currently 22/22)
 
 ## 4 · Deploy on Vercel
 - [ ] Import the GitHub repo. **Name the project deliberately** — the name becomes the URL (`<name>.vercel.app`) — and pick a region near Atlas/Turso (your website's headers show Cape Town)
