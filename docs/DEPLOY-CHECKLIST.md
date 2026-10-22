@@ -14,7 +14,7 @@ Tick these off in order. Target: **public text chat live**, voice **off**. Detai
 
 ## 1 · Put the code on GitHub  (needs your OK — publishes the code)
 - [ ] Create a **private** repo and push:
-  `gh repo create kamzy-code/cora-ai --private --source=. --remote=origin --push`
+  `gh repo create kamzy-code/cora-truelight --private --source=. --remote=origin --push`
   *(or, if you prefer: create it on github.com, then `git remote add origin <url> && git push -u origin main`)*
 - [ ] Private is right: the plan/docs describe the website repo's exposed credentials (no values, but don't advertise it).
 
