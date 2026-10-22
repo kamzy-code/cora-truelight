@@ -62,3 +62,4 @@ next-env.d.ts
 /data/*
 !/data/README.md
 /.cora
+!.env.production.example

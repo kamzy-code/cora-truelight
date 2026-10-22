@@ -4,6 +4,9 @@ import { elevenLabsClient, ELEVENLABS_STT_MODEL_ID } from "@/src/tts/elevenLabsC
 import { apiError } from "@/src/server/http/apiResponse";
 import { getContainer } from "@/src/server/container";
 
+// Allow up to 60s: an answer (model + knowledge search) or a spoken reply can exceed a serverless host's short default timeout.
+export const maxDuration = 60;
+
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024; // ~30s of compressed speech is far below this; bounds worst-case cost/abuse
 
 export async function POST(request: Request) {

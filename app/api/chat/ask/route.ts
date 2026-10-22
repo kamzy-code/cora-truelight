@@ -6,6 +6,8 @@ import { answerTokenFor } from "@/src/lib/visitor";
 import { apiError } from "@/src/server/http/apiResponse";
 import { getContainer } from "@/src/server/container";
 
+// Allow up to 60s: an answer (model + knowledge search) or a spoken reply can exceed a serverless host's short default timeout.
+export const maxDuration = 60;
 export async function POST(request: Request) {
   const parsed = chatAskSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {

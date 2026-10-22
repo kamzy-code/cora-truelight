@@ -52,5 +52,8 @@
   },
   "overrides": {
     "onnxruntime-node": "1.23.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
