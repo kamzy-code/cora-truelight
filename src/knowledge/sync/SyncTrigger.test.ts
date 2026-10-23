@@ -10,9 +10,11 @@ describe("LocalSyncTrigger", () => {
 
     expect(await trigger.trigger()).toMatchObject({ started: true, mode: "local" });
     expect(await trigger.trigger()).toMatchObject({ started: false, reason: "already_running" });
+    await new Promise((r) => setTimeout(r, 0)); // the pipeline is built asynchronously now; let the run actually begin
     finish();
     await new Promise((r) => setTimeout(r, 0));
     expect(await trigger.trigger()).toMatchObject({ started: true });
+    await new Promise((r) => setTimeout(r, 0)); // the second run begins asynchronously too
     expect(run).toHaveBeenCalledTimes(2);
   });
 

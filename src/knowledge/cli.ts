@@ -15,7 +15,7 @@ async function main() {
   const rebuild = process.argv.includes("--rebuild");
   const sources = buildSources();
   console.log(`Syncing ${sources.length} source(s)${rebuild ? " (full rebuild)" : ""}…`);
-  const run = await getKnowledge().createPipeline((m) => console.log(`  ${m}`)).run(sources, { rebuild });
+  const run = await (await getKnowledge().createPipeline((m) => console.log(`  ${m}`))).run(sources, { rebuild });
 
   const { added, updated, unchanged, removed, failed } = run.counts;
   console.log(`\n${run.status.toUpperCase()}: ${added} added, ${updated} updated, ${unchanged} unchanged, ${removed} removed, ${failed} failed`);

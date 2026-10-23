@@ -1,7 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
 import { basename, extname, join, relative, sep } from "node:path";
-import mammoth from "mammoth";
-import { PDFParse } from "pdf-parse";
 import type { DocumentSource, SourceDocument } from "@/src/knowledge/types";
 
 const SUPPORTED = new Set([".pdf", ".docx", ".md", ".txt"]);
@@ -48,9 +46,15 @@ export class LocalFilesSource implements DocumentSource {
   }
 }
 
+/**
+ * The PDF and Word parsers are imported HERE, on demand, never at the top of the file: `pdf-parse` needs browser graphics
+ * APIs (DOMMatrix, canvas) and crashes at load time on a serverless host that lacks them. Only a sync job reads such files,
+ * so the web request path must never evaluate these modules (see importGraph.test.ts).
+ */
 async function extractText(file: string): Promise<string> {
   const ext = extname(file).toLowerCase();
   if (ext === ".pdf") {
+    const { PDFParse } = await import("pdf-parse");
     const parser = new PDFParse({ data: await readFile(file) });
     try {
       return (await parser.getText()).text;
@@ -58,6 +62,9 @@ async function extractText(file: string): Promise<string> {
       await parser.destroy();
     }
   }
-  if (ext === ".docx") return (await mammoth.extractRawText({ buffer: await readFile(file) })).value;
+  if (ext === ".docx") {
+    const mammoth = (await import("mammoth")).default;
+    return (await mammoth.extractRawText({ buffer: await readFile(file) })).value;
+  }
   return readFile(file, "utf-8");
 }

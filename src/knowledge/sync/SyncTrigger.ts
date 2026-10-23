@@ -20,16 +20,18 @@ export class LocalSyncTrigger implements SyncTrigger {
   private running = false;
 
   constructor(
-    private readonly createPipeline: () => IngestionPipeline,
-    private readonly sources: () => DocumentSource[]
+    private readonly createPipeline: () => IngestionPipeline | Promise<IngestionPipeline>,
+    private readonly sources: () => DocumentSource[] | Promise<DocumentSource[]>
   ) {}
 
   async trigger(): Promise<SyncStartResult> {
     if (this.running) return { started: false, reason: "already_running", message: "A sync is already running." };
     this.running = true;
     // Fire and forget: progress and the outcome are recorded in the manifest, which the admin page polls.
-    void this.createPipeline()
-      .run(this.sources())
+    void (async () => {
+      const pipeline = await this.createPipeline();
+      await pipeline.run(await this.sources());
+    })()
       .catch((error) => console.error("knowledge sync failed:", error instanceof Error ? error.message : error))
       .finally(() => {
         this.running = false;
