@@ -1,4 +1,5 @@
 import { MongoClient, type Db } from "mongodb";
+import { memoizeUnlessRejected, type PromiseSlot } from "@/src/lib/memoizeAsync";
 
 // Next.js dev mode hot-reloads route handler modules on nearly every
 // request, which would otherwise construct a fresh MongoClient (and TCP
@@ -9,12 +10,15 @@ import { MongoClient, type Db } from "mongodb";
 // every other "don't destroy in cleanup" bug already hit in this app, just
 // at the module-reload layer instead of the React-effect layer.
 declare global {
-  var _mongoClientPromise: Promise<MongoClient> | undefined;
-  var _mongoIndexesPromise: Promise<void> | undefined;
+  var _mongoClientSlot: PromiseSlot<MongoClient> | undefined;
+  var _mongoIndexesSlot: PromiseSlot<void> | undefined;
 }
 
-let cachedClientPromise: Promise<MongoClient> | undefined;
-let cachedIndexesPromise: Promise<void> | undefined;
+// In dev the slots live on globalThis so a module reload doesn't open a new connection pool; in production a module
+// level object is enough. Both forget a FAILED attempt (see memoizeUnlessRejected) so a blip can't poison the instance.
+const dev = process.env.NODE_ENV === "development";
+const clientSlot: PromiseSlot<MongoClient> = dev ? (globalThis._mongoClientSlot ??= {}) : {};
+const indexesSlot: PromiseSlot<void> = dev ? (globalThis._mongoIndexesSlot ??= {}) : {};
 
 function createClientPromise(): Promise<MongoClient> {
   const uri = process.env.MONGODB_URI;
@@ -28,12 +32,7 @@ function createClientPromise(): Promise<MongoClient> {
   return new MongoClient(uri, { serverSelectionTimeoutMS: 3000 }).connect();
 }
 
-function getClientPromise(): Promise<MongoClient> {
-  if (process.env.NODE_ENV === "development") {
-    return (globalThis._mongoClientPromise ??= createClientPromise());
-  }
-  return (cachedClientPromise ??= createClientPromise());
-}
+const getClientPromise = memoizeUnlessRejected(createClientPromise, clientSlot);
 
 // Guarantees the unique-id indexes exist on any database this app talks to,
 // including a completely fresh one — createIndex is idempotent, so a no-op
@@ -47,13 +46,6 @@ async function ensureIndexes(db: Db): Promise<void> {
   ]);
 }
 
-function getIndexesPromise(db: Db): Promise<void> {
-  if (process.env.NODE_ENV === "development") {
-    return (globalThis._mongoIndexesPromise ??= ensureIndexes(db));
-  }
-  return (cachedIndexesPromise ??= ensureIndexes(db));
-}
-
 export async function getDb(): Promise<Db> {
   const dbName = process.env.MONGODB_DB;
   if (!dbName) {
@@ -61,15 +53,19 @@ export async function getDb(): Promise<Db> {
   }
   const client = await getClientPromise();
   const db = client.db(dbName);
-  await getIndexesPromise(db);
+  await memoizeUnlessRejected(() => ensureIndexes(db), indexesSlot)();
   return db;
 }
 
 /** For scripts (CLI, evals): releases the pooled connection so the process can exit on its own instead of hanging on an idle socket. */
 export async function closeDb(): Promise<void> {
-  const pending = process.env.NODE_ENV === "development" ? globalThis._mongoClientPromise : cachedClientPromise;
+  const pending = clientSlot.promise;
+  clientSlot.promise = undefined;
+  indexesSlot.promise = undefined;
   if (!pending) return;
-  await (await pending).close().catch(() => {});
-  globalThis._mongoClientPromise = undefined;
-  cachedClientPromise = undefined;
+  try {
+    await (await pending).close();
+  } catch {
+    // The connection never opened (or is already closed) — nothing to release.
+  }
 }

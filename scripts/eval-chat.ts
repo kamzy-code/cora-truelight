@@ -51,7 +51,10 @@ async function main() {
   for (const c of CASES) {
     const id = randomUUID();
     threads.push(`eval:${id}`);
-    const { text } = await agent.generate(c.question, { memory: { thread: `eval:${id}`, resource: `eval:${id}` } });
+    const { text } = await agent.generate(c.question, {
+      memory: { thread: `eval:${id}`, resource: `eval:${id}` },
+      modelSettings: { maxOutputTokens: 600 }, // same cap as the real /api/chat/ask route
+    });
     const problems = [
       ...(c.mustMatch ?? []).filter((r) => !r.test(text)).map((r) => `missing ${r}`),
       ...(c.mustNotMatch ?? []).filter((r) => r.test(text)).map((r) => `unexpected ${r}`),
