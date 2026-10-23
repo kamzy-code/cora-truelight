@@ -1,4 +1,5 @@
 import { MongoClient, type Db } from "mongodb";
+import { intEnv } from "@/src/config/env";
 import { memoizeUnlessRejected, type PromiseSlot } from "@/src/lib/memoizeAsync";
 
 // Next.js dev mode hot-reloads route handler modules on nearly every
@@ -25,11 +26,12 @@ function createClientPromise(): Promise<MongoClient> {
   if (!uri) {
     throw new Error("MONGODB_URI is not set — copy .env.example to .env.local and fill it in.");
   }
-  // Short server-selection timeout so "Mongo is down" fails fast (a few
-  // seconds) instead of hanging on the driver's 30s default — the whole
-  // point of the offline-fallback design is that a request degrades to the
-  // cached snapshot quickly, not that it stalls the operator's UI.
-  return new MongoClient(uri, { serverSelectionTimeoutMS: 3000 }).connect();
+  // Fail fast against the LOCAL database: the offline-fallback design wants "Mongo is down" to surface in seconds, not
+  // stall the operator's UI on the driver's 30s default. A REMOTE cloud database (mongodb+srv, e.g. Atlas) needs longer
+  // to open its first encrypted connection — especially from a cold serverless start or a distant region — so it gets
+  // more time. Either can be set explicitly with MONGODB_TIMEOUT_MS.
+  const timeoutMs = intEnv("MONGODB_TIMEOUT_MS", uri.startsWith("mongodb+srv://") ? 10_000 : 3_000);
+  return new MongoClient(uri, { serverSelectionTimeoutMS: timeoutMs }).connect();
 }
 
 const getClientPromise = memoizeUnlessRejected(createClientPromise, clientSlot);
