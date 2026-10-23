@@ -17,7 +17,8 @@ export interface HealthReport {
 }
 
 /** Runs every check with a timeout and isolation: one hung or throwing dependency cannot hang or crash the report. */
-export async function runHealthChecks(checks: HealthCheck[], timeoutMs = 3000): Promise<HealthReport> {
+/** 8s per check: a first (cold) connection to a cloud database from a distant region can take several seconds; uptime monitors allow far longer. */
+export async function runHealthChecks(checks: HealthCheck[], timeoutMs = 8000): Promise<HealthReport> {
   const results = await Promise.all(
     checks.map(async (check) => {
       let result: CheckResult;

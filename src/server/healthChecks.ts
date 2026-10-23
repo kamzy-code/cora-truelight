@@ -2,6 +2,7 @@ import { isProduction } from "@/src/config/env";
 import { getDb } from "@/src/lib/mongodb";
 import { googleConfig, passcodeEnabled } from "@/src/server/auth/providers";
 import { getContainer } from "@/src/server/container";
+import { getTeam } from "@/src/team/container";
 import type { HealthCheck } from "@/src/server/health";
 
 const present = (name: string) => Boolean(process.env[name]);
@@ -41,7 +42,11 @@ export async function buildHealthChecks(): Promise<HealthCheck[]> {
     {
       name: "Admin sign-in",
       critical: false,
-      run: async () => ({ ok: googleConfig() !== null || passcodeEnabled(), detail: "no sign-in method configured" }),
+      run: async () => {
+        // Team accounts (stored in the database) count too — they are the normal way to sign in online.
+        const team = await getTeam().service.count().catch(() => 0);
+        return { ok: googleConfig() !== null || passcodeEnabled() || team > 0, detail: "no way to sign in — create an admin with `npm run admin:create-user`" };
+      },
     },
     {
       name: "Shared rate limits",
